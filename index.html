@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signal Console · dev 0.1</title>
+<style>
+  :root {
+    --bg: #0c0c0b; --panel: #151513; --panel-2: #1b1b18; --line: #2b2a26;
+    --text: #dcd9d0; --dim: #8b887f; --faint: #55534d; --mark: #e9e4d3; --rec: #d9573f;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+  body { padding: 18px 22px 40px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 10px; flex-wrap: wrap; }
+  header h1 { font: 500 13px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; margin: 0; }
+  header h1 span { color: var(--dim); }
+  .transport { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .btn { font: 500 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text); background: transparent;
+         border: 1px solid var(--line); padding: 7px 10px; border-radius: 3px; cursor: pointer; }
+  .btn:hover { border-color: var(--faint); }
+  .btn[aria-pressed="true"], .btn.on { background: var(--mark); color: #111; border-color: var(--mark); }
+  .btn.rec.on { background: var(--rec); border-color: var(--rec); color: #fff; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn:focus-visible, .knob:focus-visible, .flip:focus-visible, .seg button:focus-visible { outline: 1px solid var(--mark); outline-offset: 2px; }
+
+  .stage { position: relative; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; cursor: crosshair; touch-action: none; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stage svg.draw { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .stage.arm { cursor: cell; }
+  .start { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font: 500 12px/1 var(--mono); letter-spacing: .08em;
+           text-transform: uppercase; color: #111; background: var(--mark); border: 0; border-radius: 3px; padding: 12px 16px; cursor: pointer; }
+  .banner { position: absolute; left: 12px; top: 10px; font: 11px/1.4 var(--mono); color: var(--mark); opacity: .85; pointer-events: none; }
+  .readout { font: 11px/1.6 var(--mono); color: var(--faint); margin: 8px 2px 14px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .readout b { color: var(--dim); font-weight: 500; }
+  .readout span span { margin-right: 14px; }
+
+  .take { display: none; gap: 14px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 10px; margin-bottom: 14px; }
+  .take.show { display: flex; }
+  .take video { width: 240px; aspect-ratio: 16/9; background: #000; border-radius: 2px; }
+  .take .links { display: flex; flex-direction: column; gap: 8px; font: 11px/1.4 var(--mono); color: var(--dim); }
+  .take .links .btn { align-self: flex-start; }
+
+  .rack { display: grid; grid-template-columns: repeat(auto-fit, minmax(232px, 1fr)); gap: 12px; }
+  .module { perspective: 1000px; height: 352px; }
+  .inner { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform .52s cubic-bezier(.3, 1.35, .45, 1); }
+  .module.flipped .inner { transform: rotateY(180deg); }
+  .face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: var(--panel);
+          border: 1px solid var(--line); border-radius: 4px; padding: 12px 10px 10px; display: flex; flex-direction: column; }
+  .face.back { transform: rotateY(180deg); background: var(--panel-2); }
+  .mhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .mname { font: 600 11px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  .mrole { font: 11px/1.35 var(--mono); color: var(--faint); margin-bottom: 6px; min-height: 30px; }
+  .flip { font: 11px/1 var(--mono); color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 3px; padding: 4px 7px; cursor: pointer; }
+  .flip:hover { color: var(--text); border-color: var(--faint); }
+  .knobs { display: flex; justify-content: space-around; align-items: flex-start; gap: 2px; margin: auto 0; flex-wrap: wrap; row-gap: 8px; }
+  .back .knobs { margin: 6px 0 0; }
+  .knob { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 54px; cursor: ns-resize; user-select: none; touch-action: none; outline: none; }
+  .knob svg { width: 52px; height: 52px; }
+  .knob .klabel, .segwrap .klabel { font: 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  .knob .kval { font: 10.5px/1 var(--mono); color: var(--text); font-variant-numeric: tabular-nums; min-height: 11px; white-space: nowrap; }
+  .knob.small svg { width: 42px; height: 42px; }
+  .knob .tick { stroke: var(--faint); }
+  .knob .tick.near { stroke: var(--mark); }
+  .knob.caught .ring { stroke: var(--mark); }
+  .view { width: 100%; aspect-ratio: 16 / 7; background: #000; border: 1px solid var(--line); border-radius: 2px; display: block; }
+  .note { font: 11px/1.4 var(--sans); color: var(--dim); margin: 6px 0 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+  .seg button { font: 10px/1 var(--mono); letter-spacing: .06em; color: var(--dim); background: none; border: 0; padding: 6px 7px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--mark); color: #111; }
+  .segwrap { display: flex; align-items: center; justify-content: center; gap: 8px; flex-basis: 100%; flex-wrap: wrap; }
+  .err { padding: 40px; font: 13px/1.5 var(--mono); color: #f0a; }
+  @media (prefers-reduced-motion: reduce) { .inner { transition-duration: .01s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Signal Console <span>· dev 0.1 · one signal, seen and heard</span></h1>
+    <div class="transport">
+      <button class="btn" id="hold" aria-pressed="false" title="Stop drawing the beam into the loop (H)">Hold beam</button>
+      <button class="btn" id="clear" title="Empty the loop (C)">Clear</button>
+      <button class="btn" id="mute" aria-pressed="false" title="Mute (M)">Mute</button>
+      <button class="btn rec" id="rec" title="Record 8 seconds of picture and sound (R)">Rec 8 s</button>
+    </div>
+  </header>
+
+  <div class="stage" id="stage">
+    <canvas id="out" aria-label="Signal output"></canvas>
+    <svg class="draw" id="drawsvg" viewBox="0 0 1 1" preserveAspectRatio="none"><polyline id="drawline" fill="none" stroke="#e9e4d3" stroke-width="0.004" points=""/></svg>
+    <div class="banner" id="banner"></div>
+    <button class="start" id="start">Start sound</button>
+  </div>
+  <div class="readout">
+    <span><b>Drag</b> on the output moves the loop's centre · <b>double-click</b> recentres · knobs : drag, wheel, arrows · <b>H</b> hold · <b>C</b> clear · <b>M</b> mute · <b>R</b> record</span>
+    <span id="perf"></span>
+  </div>
+
+  <div class="take" id="take">
+    <video id="takevid" controls loop playsinline></video>
+    <div class="links">
+      <span id="takeinfo"></span>
+      <button class="btn" id="dlav" type="button">Save picture + sound</button>
+      <button class="btn" id="dla" type="button">Save sound only</button>
+      <span id="dlnote"></span>
+    </div>
+  </div>
+
+  <div class="rack" id="rack"></div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// =====================================================================
+// Signal Console dev 0.1
+// One signal path:  BEAM (x,y audio-rate) -> LOOP (feedback image) -> READER (measurements)
+//                   BEAM is heard directly (x left, y right).
+//                   READER drives CHORD (3 pitched voices, harmony-constrained) and SCORE (24 bands).
+// Visual time runs on a fixed 60 Hz step so the loop behaves the same at any frame rate.
+// =====================================================================
+
+const RATIOS = [[1,2],[2,3],[3,4],[1,1],[5,4],[4,3],[3,2],[5,3],[2,1],[5,2],[3,1],[4,1]];
+const P = {
+  // beam
+  ratio: 1.5, drift: 0.12, fold: 0, size: 0.6, pitch: 110, source: 0,
+  // loop
+  persist: 0.955, zoom: 1.012, rotate: 0.006, grow: 0, mirror: 0, hue: 0.08, shift: 0.004, blur: 0.15,
+  // harmony
+  root: 48, scale: 0, cons: 1, glide: 0.12,
+  // voices
+  vBeam: 0.6, vChord: 0.5, vScore: 0.0, sweep: 0.25,
+  // out
+  master: 0.6, tone: 12000, echo: 1,
+  cx: 0.5, cy: 0.5,
+};
+const S = { ...P };
+const NO_SLEW = new Set(['source', 'mirror', 'scale', 'echo', 'root']);
+let hold = false, muted = false, phase = 0, playX = 0;
+const knobs = {}, segSetters = {};
+
+// ---------- WebGL ----------
+const canvas = document.getElementById('out');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
+if (!gl) { document.querySelector('.stage').outerHTML = '<div class="err">WebGL2 is not available in this browser.</div>'; return; }
+const halfFloat = !!gl.getExtension('EXT_color_buffer_float');
+const FMT = halfFloat ? [gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT] : [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
+const FMT8 = [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
+
+function compile(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+  return { p, u };
+}
+const COMMON = `
+float luma(vec3 c){ return dot(c, vec3(.3,.59,.11)); }
+float soft(vec3 c){ return 1.0 - exp(-luma(c)); }
+vec3 hueRot(vec3 c, float a){ const vec3 k = vec3(0.57735027); float ca = cos(a), sa = sin(a);
+  return max(c*ca + cross(k,c)*sa + k*dot(k,c)*(1.0-ca), 0.0); }`;
+const FULL_VS = `#version 300 es
+void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position = vec4(p*2.0-1.0, 0.0, 1.0); }`;
+
+// Beam: every vertex is one audio sample pair. What you see is literally what plays.
+const BEAM_VS = `#version 300 es
+in vec2 aP; uniform float uAspect, uPt;
+void main(){ gl_Position = vec4(aP.x*0.92/uAspect, aP.y*0.92, 0.0, 1.0); gl_PointSize = uPt; }`;
+const BEAM_FS = `#version 300 es
+precision highp float; uniform float uInt; out vec4 o;
+void main(){ vec2 d = gl_PointCoord - 0.5; o = vec4(vec3(exp(-dot(d,d)*16.0)*uInt), 1.0); }`;
+
+// Loop: previous frame, transformed, warped by its own brightness, decayed, tinted, plus the beam.
+const LOOP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uPrev, uBeam; uniform vec2 uRes, uCenter;
+uniform float uZoom, uRot, uPersist, uMirror, uGrow, uBlur, uHueDrift, uHold; uniform vec3 uBeamColor;
+out vec4 o; ${COMMON}
+void main(){
+  vec2 uv = gl_FragCoord.xy / uRes; vec2 asp = vec2(uRes.x/uRes.y, 1.0);
+  vec2 p = (uv - uCenter) * asp;
+  if (uMirror > 0.5) p.x = abs(p.x);
+  float c = cos(uRot), s = sin(uRot);
+  vec2 q = (mat2(c, s, -s, c) * p / uZoom) / asp + uCenter;
+  vec2 e = 3.0 / uRes;
+  vec2 g = vec2(soft(texture(uPrev, q+vec2(e.x,0.)).rgb) - soft(texture(uPrev, q-vec2(e.x,0.)).rgb),
+                soft(texture(uPrev, q+vec2(0.,e.y)).rgb) - soft(texture(uPrev, q-vec2(0.,e.y)).rgb));
+  q += g * uGrow * 0.012;
+  vec3 col = texture(uPrev, q).rgb;
+  vec2 b = 1.25 / uRes;
+  vec3 avg = (texture(uPrev, q+vec2(b.x,0.)).rgb + texture(uPrev, q-vec2(b.x,0.)).rgb + texture(uPrev, q+vec2(0.,b.y)).rgb + texture(uPrev, q-vec2(0.,b.y)).rgb) * 0.25;
+  col = mix(col, avg, uBlur);
+  if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) col = vec3(0.0);
+  col = hueRot(col, uHueDrift * 6.2831853) * uPersist;
+  col += texture(uBeam, uv).r * uBeamColor * (1.0 - uHold);
+  o = vec4(min(col, vec3(12.0)), 1.0);
+}`;
+
+// View: the main output (mode 0) and the loop's motion grid (mode 2).
+const VIEW_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform vec2 uRes, uCenter; uniform int uMode;
+uniform float uPlay, uShowPlay, uZoom, uRot, uMirror;
+out vec4 o; ${COMMON}
+vec3 tone(vec3 c){ c = 1.0 - exp(-c); float l = luma(c); return pow(clamp(mix(vec3(l), c, 0.85), 0.0, 1.0), vec3(0.9)); }
+void main(){
+  vec2 uv = gl_FragCoord.xy / uRes; vec3 c;
+  if (uMode == 0) {
+    c = tone(texture(uTex, uv).rgb);
+    float px = 1.0 / uRes.x;
+    c += vec3(0.9, 0.88, 0.8) * smoothstep(1.5*px, 0.0, abs(uv.x - uPlay)) * 0.35 * uShowPlay;
+  } else {
+    vec2 asp = vec2(uRes.x/uRes.y, 1.0); vec2 q = uv; bool out_ = false;
+    mat2 R = mat2(cos(uRot), sin(uRot), -sin(uRot), cos(uRot)) / uZoom;
+    for (int i = 0; i < 40; i++) {
+      vec2 p = (q - uCenter) * asp; p.x = mix(p.x, abs(p.x), step(0.5, uMirror));
+      q = (R * p) / asp + uCenter;
+      out_ = out_ || q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0;
+    }
+    vec2 gq = q * asp * 6.0;
+    vec2 d = abs(fract(gq - 0.5) - 0.5) / max(fwidth(gq), vec2(1e-4));
+    float line = 1.0 - min(min(d.x, d.y), 1.0);
+    c = out_ ? vec3(0.09, 0.05, 0.05) : vec3(0.04) + line * vec3(0.85, 0.82, 0.74);
+    c += smoothstep(0.025, 0.0, length((uv - uCenter) * asp)) * 0.8;
+  }
+  o = vec4(c, 1.0);
+}`;
+
+// Reader A: the column under the playhead, as 24 bands (the score).
+const COLUMN_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform float uPlay, uRows; uniform vec2 uTexel;
+out vec4 o; ${COMMON}
+void main(){
+  float row = gl_FragCoord.y - 0.5; float acc = 0.0;
+  for (int j = 0; j < 6; j++) for (int i = -2; i <= 2; i++) {
+    vec2 uv = vec2(uPlay + float(i) * 2.0 * uTexel.x, (row + (float(j) + 0.5) / 6.0) / uRows);
+    acc += soft(texture(uTex, uv).rgb);
+  }
+  o = vec4(vec3(acc / 30.0), 1.0);
+}`;
+// Reader B: the whole loop reduced to a 32 x 18 brightness map (for centroid, spread, level).
+const STATS_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform vec2 uCells;
+out vec4 o; ${COMMON}
+void main(){
+  vec2 cell = floor(gl_FragCoord.xy); float acc = 0.0;
+  for (int j = 0; j < 6; j++) for (int i = 0; i < 6; i++) {
+    vec2 uv = (cell + (vec2(float(i), float(j)) + 0.5) / 6.0) / uCells;
+    acc += soft(texture(uTex, uv).rgb);
+  }
+  o = vec4(vec3(acc / 36.0), 1.0);
+}`;
+
+let prog;
+try {
+  prog = { beam: program(BEAM_VS, BEAM_FS), loop: program(FULL_VS, LOOP_FS), view: program(FULL_VS, VIEW_FS),
+           col: program(FULL_VS, COLUMN_FS), stats: program(FULL_VS, STATS_FS) };
+} catch (e) { document.querySelector('.stage').outerHTML = '<pre class="err">' + e.message + '</pre>'; return; }
+
+const vaoEmpty = gl.createVertexArray();
+const NPTS = 4096;
+const pts = new Float32Array(NPTS * 2);
+const vaoBeam = gl.createVertexArray();
+gl.bindVertexArray(vaoBeam);
+const vbo = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bufferData(gl.ARRAY_BUFFER, pts.byteLength, gl.DYNAMIC_DRAW);
+const aP = gl.getAttribLocation(prog.beam.p, 'aP');
+gl.enableVertexAttribArray(aP);
+gl.vertexAttribPointer(aP, 2, gl.FLOAT, false, 0, 0);
+gl.bindVertexArray(vaoEmpty);
+
+function makeTarget(w, h, fmt = FMT) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, fmt[0], w, h, 0, fmt[1], fmt[2], null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  return { tex, fb, w, h };
+}
+const free = (t) => { if (t) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); } };
+const ROWS = 24, SW = 32, SH = 18;
+const COL = makeTarget(1, ROWS, FMT8), STATS = makeTarget(SW, SH, FMT8);
+const colPix = new Uint8Array(ROWS * 4), statPix = new Uint8Array(SW * SH * 4);
+const column = new Float32Array(ROWS), statMap = new Float32Array(SW * SH);
+const meas = { level: 0, cx: 0.5, cy: 0.5, sx: 0, sy: 0 };   // what the reader measured this step
+
+let W = 0, H = 0, A, B, BEAM;
+const PR = Math.min(window.devicePixelRatio || 1, 1.5);
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  const w = Math.max(320, Math.round(r.width * PR)), h = Math.max(180, Math.round(r.height * PR));
+  if (w === W && h === H) return;
+  W = w; H = h; canvas.width = W; canvas.height = H;
+  free(A); free(B); free(BEAM);
+  A = makeTarget(W, H); B = makeTarget(W, H); BEAM = makeTarget(W, H);
+}
+function clearLoop() { for (const t of [A, B]) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); } }
+new ResizeObserver(resize).observe(canvas);
+resize();
+
+const hsvJS = (h, s, v) => { const f = (n) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)]; };
+const foldJS = (v, f) => { const w = Math.sin(v * 1.5707963 * (1 + f * 5)); const m = Math.min(1, f * 4); return v + (w - v) * m; };
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+// ---------- harmony ----------
+const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const SCALES = [
+  { name: 'MAJOR', steps: [0,2,4,5,7,9,11] },
+  { name: 'MINOR', steps: [0,2,3,5,7,8,10] },
+  { name: 'DORIAN', steps: [0,2,3,5,7,9,10] },
+  { name: 'PENTA', steps: [0,2,4,7,9] },
+  { name: 'CHROM', steps: [0,1,2,3,4,5,6,7,8,9,10,11] },
+];
+const midiToFreq = (m) => 440 * Math.pow(2, (m - 69) / 12);
+const noteName = (m) => NOTES[((Math.round(m) % 12) + 12) % 12] + (Math.floor(Math.round(m) / 12) - 1);
+function degToMidi(deg) {
+  const st = SCALES[P.scale].steps, n = st.length;
+  const oct = Math.floor(deg / n), idx = ((deg % n) + n) % n;
+  return P.root + 12 * oct + st[idx];
+}
+// Chord tones available above/below a root degree: a diatonic triad stacked in thirds, over three octaves.
+function chordTones(rootDeg) {
+  const st = SCALES[P.scale].steps, out = [];
+  const offsets = st.length === 12 ? null : [0, 2, 4];
+  for (let o = -1; o <= 1; o++) {
+    if (offsets) offsets.forEach((d) => out.push(degToMidi(rootDeg + d + o * st.length)));
+    else [0, 4, 7].forEach((s) => out.push(degToMidi(rootDeg) + s + 12 * o));
+  }
+  return out;
+}
+
+// ---------- drawn shape ----------
+const SHAPE_N = 512;
+let shapeX = new Float32Array(SHAPE_N), shapeY = new Float32Array(SHAPE_N);
+for (let i = 0; i < SHAPE_N; i++) {
+  const t = i / SHAPE_N * Math.PI * 2;
+  shapeX[i] = 0.9 * Math.pow(Math.sin(t), 3);
+  shapeY[i] = 0.75 * Math.cos(t) - 0.3 * Math.cos(2 * t) - 0.12 * Math.cos(3 * t) - 0.05 * Math.cos(4 * t);
+}
+const sampleShape = (arr, u) => { const f = ((u % 1) + 1) % 1 * SHAPE_N; const i = Math.floor(f), k = f - i; return arr[i] * (1 - k) + arr[(i + 1) % SHAPE_N] * k; };
+
+// ---------- audio ----------
+let ctx = null, au = null;
+const bufX = new Float32Array(NPTS), bufY = new Float32Array(NPTS), outBuf = new Float32Array(2048);
+const meter = { peak: 0, rms: 0, hold: 0, clips: 0 };
+const chord = { voices: [], rootDeg: null, names: ['', '', ''], midis: [0, 0, 0] };
+function foldCurve(f) { const n = 2048, c = new Float32Array(n); for (let i = 0; i < n; i++) c[i] = foldJS(i / (n - 1) * 2 - 1, f); return c; }
+function softClipCurve() { const n = 4096, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 4 - 2; c[i] = Math.tanh(x * 1.2) / Math.tanh(2.4) * 0.98; } return c; }
+
+function startAudio() {
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  const g = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
+  const t0 = ctx.currentTime + 0.05;
+
+  // Output chain: bus -> tone (lowpass) -> DC block -> compressor -> soft clip -> master -> speakers + recorder + meter
+  const bus = g(1);
+  const toneF = ctx.createBiquadFilter(); toneF.type = 'lowpass'; toneF.frequency.value = P.tone; toneF.Q.value = 0.5;
+  const dc = ctx.createBiquadFilter(); dc.type = 'highpass'; dc.frequency.value = 24;
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
+  const clip = ctx.createWaveShaper(); clip.curve = softClipCurve(); clip.oversample = '2x';
+  const master = g(P.master);
+  const meterAn = ctx.createAnalyser(); meterAn.fftSize = 2048;
+  const recDest = ctx.createMediaStreamDestination();
+  bus.connect(toneF); toneF.connect(dc); dc.connect(comp); comp.connect(clip); clip.connect(master);
+  master.connect(ctx.destination); master.connect(recDest); clip.connect(meterAn);
+
+  // BEAM voice: x -> left, y -> right. The analysers read exactly what is being played, and the picture is drawn from them.
+  const shapeXn = ctx.createWaveShaper(), shapeYn = ctx.createWaveShaper();
+  shapeXn.oversample = shapeYn.oversample = '2x';
+  shapeXn.curve = shapeYn.curve = foldCurve(0);
+  const sizeX = g(P.size), sizeY = g(P.size);
+  shapeXn.connect(sizeX); shapeYn.connect(sizeY);
+  const anX = ctx.createAnalyser(), anY = ctx.createAnalyser();
+  anX.fftSize = anY.fftSize = NPTS;
+  sizeX.connect(anX); sizeY.connect(anY);
+  const merger = ctx.createChannelMerger(2);
+  const xL = g(1), xR = g(0.3), yR = g(1), yL = g(0.3);
+  sizeX.connect(xL); sizeX.connect(xR); sizeY.connect(yR); sizeY.connect(yL);
+  xL.connect(merger, 0, 0); yL.connect(merger, 0, 0); yR.connect(merger, 0, 1); xR.connect(merger, 0, 1);
+  const beamOut = g(P.vBeam * 0.5);
+  merger.connect(beamOut);
+  // Echo whose decay follows the loop's Persist: the trails you see last as long as the echoes you hear.
+  const delay = ctx.createDelay(1); delay.delayTime.value = 0.09;
+  const fb = g(0), wet = g(0);
+  merger.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(beamOut);
+  beamOut.connect(bus);
+  const oscX = ctx.createOscillator(), oscY = ctx.createOscillator();
+  oscX.frequency.value = P.pitch * P.ratio + P.drift; oscY.frequency.value = P.pitch;
+  oscX.start(t0); oscY.start(t0);
+
+  // CHORD voice: three pitched voices placed by the reader's measurements, pulled toward chord tones by Consonance.
+  const chordOut = g(P.vChord * 0.35);
+  const chordF = ctx.createBiquadFilter(); chordF.type = 'lowpass'; chordF.frequency.value = 1200; chordF.Q.value = 0.7;
+  chordF.connect(chordOut); chordOut.connect(bus);
+  chord.voices = [0, 1, 2].map((i) => {
+    const o = ctx.createOscillator(); o.type = i === 0 ? 'triangle' : 'sawtooth'; o.frequency.value = midiToFreq(P.root + 12);
+    const a = g(0); o.connect(a); a.connect(chordF); o.start(t0);
+    return { o, a, midi: P.root + 12, lastSet: 0 };
+  });
+  chord.f = chordF; chord.out = chordOut;
+
+  // SCORE voice: one sine per band of the column under the playhead, tuned to the harmony's scale.
+  const scoreOut = g(P.vScore * 0.16);
+  scoreOut.connect(bus);
+  const bank = [];
+  for (let i = 0; i < ROWS; i++) {
+    const o = ctx.createOscillator(); o.frequency.value = midiToFreq(degToMidi(i - 8));
+    const a = g(0); o.connect(a); a.connect(scoreOut); o.start(t0);
+    bank.push({ o, a });
+  }
+  au = { bus, toneF, master, meterAn, recDest, shapeXn, shapeYn, sizeX, sizeY, anX, anY, beamOut, fb, wet, oscX, oscY,
+         scoreOut, bank, lastFold: 0, lastScale: -1, lastRoot: -1, srcX: null, srcY: null, src: -1 };
+  setSource(P.source);
+  const sb = document.getElementById('start'); if (sb) sb.remove();
+}
+function makeShapeSources() {
+  const mk = (arr) => { const b = ctx.createBuffer(1, SHAPE_N, ctx.sampleRate); b.copyToChannel(arr, 0); const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; return s; };
+  const sx = mk(shapeX), sy = mk(shapeY);
+  const t0 = ctx.currentTime + 0.03; sx.start(t0); sy.start(t0);
+  return [sx, sy];
+}
+function setSource(mode) {
+  if (!au) return;
+  if (au.srcX) { try { au.srcX.disconnect(); au.srcY.disconnect(); } catch (_) {} }
+  if (au.src === 1 && au.srcX) { try { au.srcX.stop(); au.srcY.stop(); } catch (_) {} }
+  if (mode === 0) { au.srcX = au.oscX; au.srcY = au.oscY; } else { [au.srcX, au.srcY] = makeShapeSources(); }
+  au.srcX.connect(au.shapeXn); au.srcY.connect(au.shapeYn);
+  au.src = mode;
+}
+
+// Chord placement. Root voice: vertical centroid of the image picks a scale degree (two octaves across the height).
+// Voices 2 and 3: free intervals from the image's horizontal spread and centroid, pulled toward the root's chord tones
+// by Consonance (strict = chord tones, mid = scale tones, low = semitones, free = unquantized), choosing the candidate nearest the previous pitch so lines move smoothly.
+function updateChord(now) {
+  const st = SCALES[P.scale].steps, n = st.length;
+  const rawDeg = (meas.cy - 0.5) * 2 * n;
+  if (chord.rootDeg === null || Math.abs(rawDeg - chord.rootDeg) > 0.65) chord.rootDeg = Math.round(rawDeg);
+  const rootMidi = degToMidi(chord.rootDeg) + 12;
+  const tones = chordTones(chord.rootDeg).map((m) => m + 12);
+  const free2 = rootMidi + 12 * clamp01(meas.sx * 4.5);                 // 1 to 2 octaves range above root
+  const free3 = rootMidi + 12 * Math.log2(1 + 2 * clamp01(meas.cx));    // 1 to 3 ratio (an octave and a fifth)
+  // Consonance is a ladder of allowed pitch sets, so the upper voices are always in tune until the very bottom:
+  //   > 0.66 chord tones  |  > 0.33 any scale tone  |  > 0.08 any semitone  |  below that, blend toward the free interval.
+  const cons = S.cons;
+  const pool = cons > 0.66 ? tones
+    : cons > 0.33 ? Array.from({ length: 3 * n }, (_, i) => degToMidi(chord.rootDeg + i - n) + 12)
+    : Array.from({ length: 37 }, (_, i) => rootMidi - 12 + i);
+  const pull = cons > 0.08 ? 1 : cons / 0.08;
+  const place = (freeM, v) => {
+    let best = pool[0], bestCost = 1e9;
+    for (const q of pool) { const cost = Math.abs(q - freeM) + 0.35 * Math.abs(q - v.midi); if (cost < bestCost) { bestCost = cost; best = q; } }
+    return freeM + pull * (best - freeM);
+  };
+  const targets = [rootMidi, place(free2, chord.voices[1]), place(free3, chord.voices[2])];
+  const glide = Math.max(0.005, S.glide);
+  chord.voices.forEach((v, i) => {
+    const m = targets[i];
+    if (Math.abs(m - v.midi) > 0.02) { v.midi = m; v.o.frequency.setTargetAtTime(midiToFreq(m), now, glide); }
+    chord.midis[i] = m; chord.names[i] = noteName(m) + (Math.abs(m - Math.round(m)) > 0.1 ? (m > Math.round(m) ? '+' : '-') : '');
+  });
+  // Level follows brightness (fast up, slow down); tone opens with spread.
+  const lvl = clamp01((meas.level - 0.015) * 6);
+  const g = Math.sqrt(lvl) * 0.5;
+  chord.voices.forEach((v, i) => { const gi = g * (i === 0 ? 1 : 0.7); const cur = v.a.gain.value; v.a.gain.setTargetAtTime(gi, now, gi > cur ? 0.03 : 0.25); });
+  chord.f.frequency.setTargetAtTime(400 * Math.pow(2, 4 * clamp01((meas.sx + meas.sy) * 2.2)), now, 0.08);
+}
+
+function updateAudio() {
+  if (!au) return;
+  const now = ctx.currentTime, T = 0.02;
+  const fy = S.pitch, fx = S.pitch * S.ratio + S.drift;
+  if (au.src === 0) { au.oscX.frequency.setTargetAtTime(fx, now, T); au.oscY.frequency.setTargetAtTime(fy, now, T); }
+  else { const base = ctx.sampleRate / SHAPE_N; au.srcX.playbackRate.setTargetAtTime(fx / base, now, T); au.srcY.playbackRate.setTargetAtTime(fy / base, now, T); }
+  au.sizeX.gain.setTargetAtTime(S.size, now, T); au.sizeY.gain.setTargetAtTime(S.size, now, T);
+  if (Math.abs(S.fold - au.lastFold) > 0.004) { au.shapeXn.curve = au.shapeYn.curve = foldCurve(S.fold); au.lastFold = S.fold; }
+  au.beamOut.gain.setTargetAtTime(S.vBeam * 0.5, now, T);
+  const e = P.echo ? Math.min(0.9, Math.pow(S.persist, 60 * 0.09)) : 0;
+  au.fb.gain.setTargetAtTime(e, now, 0.05); au.wet.gain.setTargetAtTime(e * 0.6, now, 0.05);
+  chord.out.gain.setTargetAtTime(S.vChord * 0.35, now, T);
+  au.scoreOut.gain.setTargetAtTime(S.vScore * 0.16, now, T);
+  if (au.lastScale !== P.scale || au.lastRoot !== P.root) {
+    au.bank.forEach((b, i) => b.o.frequency.setTargetAtTime(midiToFreq(degToMidi(i - 8)), now, 0.03));
+    au.lastScale = P.scale; au.lastRoot = P.root; chord.rootDeg = null;
+  }
+  for (let i = 0; i < ROWS; i++) { const a = clamp01((column[i] - 0.04) * 2.2); au.bank[i].a.gain.setTargetAtTime(a * a * 0.9, now, 0.012); }
+  updateChord(now);
+  au.toneF.frequency.setTargetAtTime(S.tone, now, 0.05);
+  au.master.gain.setTargetAtTime(muted ? 0 : S.master, now, T);
+  // meter on the final output
+  au.meterAn.getFloatTimeDomainData(outBuf);
+  let pk = 0, sq = 0;
+  for (let i = 0; i < outBuf.length; i++) { const v = Math.abs(outBuf[i]); if (v > pk) pk = v; sq += v * v; }
+  meter.peak = pk; meter.rms = Math.sqrt(sq / outBuf.length);
+  meter.hold = Math.max(pk, meter.hold * 0.985);
+  if (pk >= 0.999) meter.clips++;
+}
+
+// ---------- fixed-step visual loop ----------
+const STEP = 1 / 60;
+let acc = 0, last = performance.now(), fc = 0, fpsT = last, stepsThisFrame = 0;
+const perfEl = document.getElementById('perf');
+const views = [];
+const beamColor = [1, 1, 1];
+
+function stepLoop() {
+  const k = 1 - Math.exp(-STEP / 0.09);
+  for (const key in P) S[key] = NO_SLEW.has(key) ? P[key] : S[key] + (P[key] - S[key]) * k;
+  phase += S.drift * STEP * 6.2831853;
+  playX = (playX + S.sweep * STEP) % 1;
+  const bc = hsvJS(((S.hue % 1) + 1) % 1, 0.72, 1); beamColor[0] = bc[0]; beamColor[1] = bc[1]; beamColor[2] = bc[2];
+
+  // loop A -> B
+  gl.bindFramebuffer(gl.FRAMEBUFFER, B.fb);
+  gl.viewport(0, 0, W, H);
+  const lu = prog.loop.u; gl.useProgram(prog.loop.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex); gl.uniform1i(lu.uPrev, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, BEAM.tex); gl.uniform1i(lu.uBeam, 1);
+  gl.uniform2f(lu.uRes, W, H); gl.uniform2f(lu.uCenter, S.cx, S.cy);
+  gl.uniform1f(lu.uZoom, S.zoom); gl.uniform1f(lu.uRot, S.rotate); gl.uniform1f(lu.uPersist, S.persist);
+  gl.uniform1f(lu.uMirror, S.mirror); gl.uniform1f(lu.uGrow, S.grow); gl.uniform1f(lu.uBlur, S.blur); gl.uniform1f(lu.uHueDrift, S.shift);
+  gl.uniform1f(lu.uHold, hold ? 1 : 0); gl.uniform3fv(lu.uBeamColor, beamColor);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  [A, B] = [B, A];
+}
+
+function readLoop() {
+  // column under the playhead
+  gl.bindFramebuffer(gl.FRAMEBUFFER, COL.fb);
+  gl.viewport(0, 0, 1, ROWS);
+  gl.useProgram(prog.col.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex);
+  gl.uniform1i(prog.col.u.uTex, 0); gl.uniform1f(prog.col.u.uPlay, playX); gl.uniform1f(prog.col.u.uRows, ROWS);
+  gl.uniform2f(prog.col.u.uTexel, 1 / W, 1 / H);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.readPixels(0, 0, 1, ROWS, gl.RGBA, gl.UNSIGNED_BYTE, colPix);
+  for (let i = 0; i < ROWS; i++) column[i] = colPix[i * 4] / 255;
+  // brightness map
+  gl.bindFramebuffer(gl.FRAMEBUFFER, STATS.fb);
+  gl.viewport(0, 0, SW, SH);
+  gl.useProgram(prog.stats.p);
+  gl.uniform1i(prog.stats.u.uTex, 0); gl.uniform2f(prog.stats.u.uCells, SW, SH);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.readPixels(0, 0, SW, SH, gl.RGBA, gl.UNSIGNED_BYTE, statPix);
+  let sum = 0, mx = 0, my = 0;
+  for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) { const v = statPix[(j * SW + i) * 4] / 255; statMap[j * SW + i] = v; sum += v; mx += v * (i + 0.5) / SW; my += v * (j + 0.5) / SH; }
+  const lvl = sum / (SW * SH);
+  if (sum > 1e-4) {
+    const cx = mx / sum, cy = my / sum; let vx = 0, vy = 0;
+    for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) { const v = statMap[j * SW + i]; vx += v * Math.pow((i + 0.5) / SW - cx, 2); vy += v * Math.pow((j + 0.5) / SH - cy, 2); }
+    meas.cx += (cx - meas.cx) * 0.25; meas.cy += (cy - meas.cy) * 0.25;
+    meas.sx += (Math.sqrt(vx / sum) - meas.sx) * 0.25; meas.sy += (Math.sqrt(vy / sum) - meas.sy) * 0.25;
+  }
+  meas.level += (lvl - meas.level) * 0.25;
+}
+
+function render(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  acc += dt; stepsThisFrame = 0;
+
+  // 1. the beam: the audio that is playing right now, or the same math while sound is off
+  if (au) { au.anX.getFloatTimeDomainData(bufX); au.anY.getFloatTimeDomainData(bufY); }
+  else {
+    for (let i = 0; i < NPTS; i++) {
+      const s = i / NPTS * 8;
+      if (P.source === 0) { const t = s * 6.2831853; bufX[i] = foldJS(Math.sin(S.ratio * t + phase), S.fold) * S.size; bufY[i] = foldJS(Math.sin(t), S.fold) * S.size; }
+      else { bufX[i] = foldJS(sampleShape(shapeX, S.ratio * s + phase / 6.2831853), S.fold) * S.size; bufY[i] = foldJS(sampleShape(shapeY, s), S.fold) * S.size; }
+    }
+  }
+  for (let i = 0; i < NPTS; i++) { pts[2 * i] = bufX[i]; pts[2 * i + 1] = bufY[i]; }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, BEAM.fb);
+  gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(prog.beam.p);
+  gl.bindVertexArray(vaoBeam);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pts);
+  gl.uniform1f(prog.beam.u.uAspect, W / H); gl.uniform1f(prog.beam.u.uPt, 2.6 * PR); gl.uniform1f(prog.beam.u.uInt, 0.28);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.drawArrays(gl.POINTS, 0, NPTS);
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(vaoEmpty);
+
+  // 2. the loop advances in fixed 60 Hz steps, at most 4 per frame
+  while (acc >= STEP && stepsThisFrame < 4) { stepLoop(); acc -= STEP; stepsThisFrame++; }
+  if (acc > STEP * 4) acc = 0;
+
+  // 3. read the loop, then drive the audio from what was read
+  readLoop();
+  updateAudio();
+
+  // 4. views
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const vu = prog.view.u; gl.useProgram(prog.view.p);
+  gl.uniform1i(vu.uTex, 0); gl.uniform2f(vu.uCenter, S.cx, S.cy);
+  gl.uniform1f(vu.uZoom, S.zoom); gl.uniform1f(vu.uRot, S.rotate); gl.uniform1f(vu.uMirror, S.mirror);
+  for (const v of views) {
+    if (!v.module.classList.contains('flipped')) continue;
+    if (v.kind === 'grid') {
+      const tw = v.canvas.width, th = v.canvas.height;
+      gl.viewport(0, 0, tw, th); gl.uniform2f(vu.uRes, tw, th); gl.uniform1i(vu.uMode, 2);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      v.ctx.drawImage(canvas, 0, H - th, tw, th, 0, 0, tw, th);
+    } else v.draw();
+  }
+  gl.viewport(0, 0, W, H); gl.uniform2f(vu.uRes, W, H); gl.uniform1i(vu.uMode, 0);
+  gl.uniform1f(vu.uPlay, playX); gl.uniform1f(vu.uShowPlay, P.vScore > 0.01 ? 1 : 0.2);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  fc++;
+  if (now - fpsT > 500) {
+    const fps = Math.round(fc * 1000 / (now - fpsT));
+    perfEl.innerHTML = `<span>${fps} fps</span>` +
+      (ctx ? `<span>audio ${Math.round((ctx.outputLatency || ctx.baseLatency || 0) * 1000)} ms</span><span>peak ${meter.hold > 0.0005 ? (20 * Math.log10(meter.hold)).toFixed(1) : '-inf'} dBFS</span>` : '') +
+      `<span>level ${meas.level.toFixed(3)}</span><span>chord ${chord.names.join(' ')}</span>`;
+    fc = 0; fpsT = now;
+  }
+}
+let paused = false;
+function frame(now) { if (!paused) render(now); requestAnimationFrame(frame); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = performance.now(); acc = 0; } });
+
+// ---------- controls ----------
+const lin = (a, b) => ({ map: (x) => a + (b - a) * x, unmap: (v) => (v - a) / (b - a) });
+const logr = (a, b) => ({ map: (x) => a * Math.pow(b / a, x), unmap: (v) => Math.log(v / a) / Math.log(b / a) });
+const bip = (m) => ({ map: (x) => { const u = 2 * x - 1; return Math.sign(u) * u * u * m; }, unmap: (v) => 0.5 + 0.5 * Math.sign(v) * Math.sqrt(Math.abs(v) / m) });
+const ratioLabel = (v) => { for (const [a, b] of RATIOS) if (Math.abs(v - a / b) < 0.0015) return a + ':' + b; return v.toFixed(3); };
+const freqName = (f) => { const m = 12 * Math.log2(f / 440) + 69, r = Math.round(m), c = Math.round((m - r) * 100); return noteName(r) + (Math.abs(c) > 3 ? (c > 0 ? '+' : '') + c : ''); };
+
+function knob(spec) {
+  const el = document.createElement('div');
+  el.className = 'knob' + (spec.small ? ' small' : '');
+  el.tabIndex = 0; el.setAttribute('role', 'slider'); el.setAttribute('aria-label', spec.label);
+  const r = 21, cx = 28, cy = 28, a0 = -225, a1 = 45;
+  const pt = (deg, rad) => [cx + rad * Math.cos(deg * Math.PI / 180), cy + rad * Math.sin(deg * Math.PI / 180)];
+  const arc = (from, to, rad) => { const [x0, y0] = pt(from, rad), [x1, y1] = pt(to, rad); return `M${x0} ${y0} A${rad} ${rad} 0 ${to - from > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
+  const detents = (spec.detents || []).map((v) => spec.curve.unmap(v));
+  const ticks = detents.map((d) => { const [x0, y0] = pt(a0 + (a1 - a0) * d, r + 3), [x1, y1] = pt(a0 + (a1 - a0) * d, r + 6.5); return `<line class="tick" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke-width="1.2"/>`; }).join('');
+  el.innerHTML = `<svg viewBox="0 0 56 56" aria-hidden="true">
+      <path d="${arc(a0, a1, r)}" fill="none" stroke="#2f2e2a" stroke-width="3" stroke-linecap="round"/>
+      <path class="val" fill="none" stroke="#bdb8aa" stroke-width="3" stroke-linecap="round"/>${ticks}
+      <circle class="ring" cx="28" cy="28" r="13" fill="#0f0f0e" stroke="#3a3934" stroke-width="1"/>
+      <line class="ptr" x1="28" y1="28" x2="28" y2="17" stroke="#e9e4d3" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <div class="klabel">${spec.label}</div><div class="kval"></div>`;
+  const valPath = el.querySelector('.val'), ptr = el.querySelector('.ptr'), out = el.querySelector('.kval');
+  const tickEls = [...el.querySelectorAll('.tick')];
+  const origin = spec.bipolar ? 0.5 : 0, SNAP = spec.snap ?? 0.022;
+  let raw = spec.curve.unmap(P[spec.key]), caught = -1;
+  function apply(nr, fromUser) {
+    raw = Math.max(0, Math.min(1, nr)); let pos = raw, hit = -1;
+    detents.forEach((d, i) => { if (Math.abs(raw - d) < SNAP) { pos = d; hit = i; } });
+    if (fromUser && hit !== -1 && hit !== caught) { el.classList.add('caught'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('caught'), 140); }
+    caught = hit; tickEls.forEach((t, i) => t.classList.toggle('near', i === hit));
+    let v = hit !== -1 ? spec.detents[hit] : spec.curve.map(pos);
+    if (spec.step) v = Math.round(v / spec.step) * spec.step;
+    P[spec.key] = v;
+    const deg = a0 + (a1 - a0) * pos, dO = a0 + (a1 - a0) * origin;
+    valPath.setAttribute('d', Math.abs(pos - origin) < 0.004 ? '' : arc(Math.min(deg, dO), Math.max(deg, dO), r));
+    ptr.setAttribute('transform', `rotate(${deg + 90} 28 28)`);
+    out.textContent = spec.fmt(v); el.setAttribute('aria-valuetext', spec.fmt(v)); el.setAttribute('aria-valuenow', Math.round(pos * 100));
+  }
+  apply(raw, false);
+  let sy = 0, sr = 0, act = null;
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.focus(); act = e.pointerId; sy = e.clientY; sr = raw; try { el.setPointerCapture(e.pointerId); } catch (_) {} });
+  el.addEventListener('pointermove', (e) => { if (e.pointerId === act) apply(sr + (sy - e.clientY) * (e.shiftKey ? 0.0012 : 0.0055), true); });
+  const end = (e) => { if (e.pointerId === act) act = null; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('dblclick', () => apply(spec.curve.unmap(spec.def), false));
+  el.addEventListener('wheel', (e) => { e.preventDefault(); apply(raw - Math.sign(e.deltaY) * (e.shiftKey ? 0.003 : 0.015), true); }, { passive: false });
+  el.addEventListener('keydown', (e) => {
+    const st = e.shiftKey ? 0.004 : 0.02;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); apply(raw + st, true); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); apply(raw - st, true); }
+    else if (e.key === 'Home') { e.preventDefault(); apply(0, true); }
+    else if (e.key === 'End') { e.preventDefault(); apply(1, true); }
+  });
+  knobs[spec.key] = (v) => apply(spec.curve.unmap(v), false);
+  return el;
+}
+function segmented(label, key, options, onChange) {
+  const wrap = document.createElement('div'); wrap.className = 'segwrap';
+  const seg = document.createElement('div'); seg.className = 'seg'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', label);
+  const btns = options.map(([name, v]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = name; b.dataset.v = v; b.addEventListener('click', () => set(v, true)); seg.appendChild(b); return b; });
+  function set(v, user) { P[key] = v; btns.forEach((x) => x.setAttribute('aria-pressed', +x.dataset.v === v)); if (onChange && user) onChange(v); }
+  set(P[key], false); segSetters[key] = set;
+  const l = document.createElement('span'); l.className = 'klabel'; l.textContent = label;
+  wrap.appendChild(l); wrap.appendChild(seg);
+  return wrap;
+}
+
+const f2 = (v) => v.toFixed(2), f3 = (v) => v.toFixed(3);
+let armDraw = false;
+const MODULES = [
+  {
+    name: 'Beam', role: 'two signals draw the figure · x plays left, y plays right',
+    front: [
+      { key: 'ratio', label: 'Ratio', curve: logr(0.5, 4), detents: RATIOS.map(([a, b]) => a / b), def: 1.5, fmt: ratioLabel, snap: 0.018 },
+      { key: 'drift', label: 'Drift', curve: bip(3), detents: [0], def: 0.12, bipolar: true, fmt: (v) => (v >= 0 ? '+' : '') + v.toFixed(2) + ' Hz' },
+      { key: 'fold', label: 'Fold', curve: lin(0, 1), def: 0, fmt: f2 },
+      { key: 'size', label: 'Size', curve: lin(0.02, 1), def: 0.6, fmt: f2 },
+    ],
+    back: { view: 'wave', note: 'Four cycles of each signal, read from the audio that is playing. Pitch lives here because the figure cannot show it.',
+      controls: [
+        { key: 'pitch', label: 'Pitch', curve: logr(40, 880), detents: [55, 110, 220, 440], def: 110, fmt: (v) => Math.round(v) + ' Hz ' + freqName(v), small: true, snap: 0.012 },
+        { seg: ['Source', 'source', [['OSC', 0], ['DRAWN', 1]], (v) => setSource(v)] },
+        { button: 'Draw a shape' },
+      ] },
+  },
+  {
+    name: 'Loop', role: 'the last frame, moved and fed back · its trails are the echoes you hear',
+    front: [
+      { key: 'persist', label: 'Persist', curve: lin(0.7, 0.995), def: 0.955, fmt: f3 },
+      { key: 'zoom', label: 'Zoom', curve: logr(0.9, 1.12), detents: [1], def: 1.012, fmt: f3 },
+      { key: 'rotate', label: 'Rotate', curve: bip(0.09), detents: [0], def: 0.006, bipolar: true, fmt: (v) => (v * 180 / Math.PI).toFixed(2) + '°' },
+      { key: 'grow', label: 'Grow', curve: bip(4), detents: [0], def: 0, bipolar: true, fmt: (v) => Math.abs(v) < 0.005 ? 'off' : (v > 0 ? 'grow ' : 'erode ') + Math.abs(v).toFixed(2) },
+    ],
+    back: { view: 'grid', note: 'Where each pixel\'s content was 40 steps ago. The reader measures this image.',
+      controls: [
+        { key: 'hue', label: 'Hue', curve: lin(0, 1), def: 0.08, fmt: f2, small: true },
+        { key: 'shift', label: 'Shift', curve: bip(0.05), detents: [0], def: 0.004, bipolar: true, fmt: (v) => (v * 360).toFixed(1) + '°/step', small: true },
+        { key: 'blur', label: 'Blur', curve: lin(0, 1), def: 0.15, fmt: f2, small: true },
+        { seg: ['Mirror', 'mirror', [['OFF', 0], ['ON', 1]]] },
+      ] },
+  },
+  {
+    name: 'Harmony', role: 'where the image sits and how wide it is choose the notes',
+    front: [
+      { key: 'root', label: 'Root', curve: lin(36, 60), step: 1, def: 48, fmt: (v) => noteName(v) },
+      { key: 'cons', label: 'Conson.', curve: lin(0, 1), def: 1, fmt: (v) => v < 0.02 ? 'free' : v > 0.66 ? 'chord' : v > 0.33 ? 'scale' : v > 0.08 ? 'semi' : 'loose', detents: [0.5, 0.2] },
+      { key: 'glide', label: 'Glide', curve: logr(0.005, 1.5), def: 0.12, fmt: (v) => v < 0.01 ? 'snap' : v.toFixed(2) + ' s' },
+      { seg: ['Scale', 'scale', SCALES.map((s, i) => [s.name, i])] },
+    ],
+    back: { view: 'harm', note: 'The brightness map the reader sees. Height of the centroid picks the root degree, width places the upper voices.', controls: [] },
+  },
+  {
+    name: 'Voices', role: 'three ways the same image is heard',
+    front: [
+      { key: 'vBeam', label: 'Beam', curve: lin(0, 1), def: 0.6, fmt: f2 },
+      { key: 'vChord', label: 'Chord', curve: lin(0, 1), def: 0.5, fmt: f2 },
+      { key: 'vScore', label: 'Score', curve: lin(0, 1), def: 0, fmt: f2 },
+      { key: 'sweep', label: 'Sweep', curve: lin(0, 1.2), detents: [0], def: 0.25, fmt: (v) => v < 0.001 ? 'held' : v.toFixed(2) + ' /s' },
+    ],
+    back: { view: 'bars', note: 'The column under the playhead, one sine per band, tuned to the Harmony scale. Low notes at the bottom.', controls: [] },
+  },
+  {
+    name: 'Out', role: 'level, tone and the recorder',
+    front: [
+      { key: 'master', label: 'Level', curve: lin(0, 1), def: 0.6, fmt: f2 },
+      { key: 'tone', label: 'Tone', curve: logr(800, 16000), def: 12000, fmt: (v) => v >= 1000 ? (v / 1000).toFixed(1) + ' kHz' : Math.round(v) + ' Hz' },
+      { seg: ['Echo', 'echo', [['LINKED', 1], ['OFF', 0]]] },
+    ],
+    back: { view: 'meter', note: 'Output level over the last few seconds, after the soft limiter and before Level. The line is 0 dBFS; the limiter keeps peaks under it.', controls: [] },
+  },
+];
+
+const rack = document.getElementById('rack');
+const stage = document.getElementById('stage'), banner = document.getElementById('banner'), dline = document.getElementById('drawline');
+const meterHist = new Float32Array(240); let meterIdx = 0;
+for (const m of MODULES) {
+  const mod = document.createElement('section');
+  mod.className = 'module'; mod.setAttribute('aria-label', m.name + ' module');
+  mod.innerHTML = `<div class="inner">
+    <div class="face front"><div class="mhead"><span class="mname">${m.name}</span><button class="flip" type="button" aria-label="Show the inside of ${m.name}">inside ↻</button></div><div class="mrole">${m.role}</div><div class="knobs"></div></div>
+    <div class="face back" aria-hidden="true"><div class="mhead"><span class="mname">${m.name} · inside</span><button class="flip" type="button" aria-label="Back to the ${m.name} controls">face ↻</button></div><canvas class="view"></canvas><p class="note">${m.back.note}</p><div class="knobs"></div></div></div>`;
+  const [fk, bk] = mod.querySelectorAll('.knobs');
+  m.front.forEach((s) => fk.appendChild(s.seg ? segmented(...s.seg) : knob(s)));
+  m.back.controls.forEach((s) => {
+    if (s.seg) bk.appendChild(segmented(...s.seg));
+    else if (s.button) {
+      const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = s.button;
+      b.addEventListener('click', () => { armDraw = !armDraw; b.classList.toggle('on', armDraw); stage.classList.toggle('arm', armDraw); banner.textContent = armDraw ? 'Draw one closed stroke on the output. It becomes the waveform.' : ''; });
+      const w = document.createElement('div'); w.className = 'segwrap'; w.appendChild(b); bk.appendChild(w);
+    } else bk.appendChild(knob(s));
+  });
+  const front = mod.querySelector('.front'), back = mod.querySelector('.back');
+  back.inert = true;
+  mod.querySelectorAll('.flip').forEach((b) => b.addEventListener('click', () => {
+    const on = !mod.classList.contains('flipped');
+    mod.classList.toggle('flipped', on);
+    front.setAttribute('aria-hidden', on); back.setAttribute('aria-hidden', !on); front.inert = on; back.inert = !on;
+    (on ? back : front).querySelector('.flip').focus({ preventScroll: true });
+  }));
+  const vc = mod.querySelector('.view'); vc.width = 448; vc.height = 196;
+  const c2 = vc.getContext('2d');
+  const v = { kind: m.back.view, canvas: vc, ctx: c2, module: mod };
+  const w = vc.width, h = vc.height;
+  if (v.kind === 'wave') v.draw = () => {
+    c2.fillStyle = '#000'; c2.fillRect(0, 0, w, h);
+    const span = Math.min(NPTS, Math.round(4 * (ctx ? ctx.sampleRate : 48000) / Math.max(20, S.pitch))), n = 600;
+    [[bufX, h * 0.27, '#e9c78f', 'x · left'], [bufY, h * 0.73, '#9fc7a0', 'y · right']].forEach(([buf, mid, col, lab]) => {
+      c2.strokeStyle = '#222'; c2.beginPath(); c2.moveTo(0, mid); c2.lineTo(w, mid); c2.stroke();
+      c2.strokeStyle = col; c2.lineWidth = 1.5; c2.beginPath();
+      for (let i = 0; i < n; i++) { const x = i / (n - 1) * w, y = mid - buf[NPTS - span + Math.floor(i / (n - 1) * (span - 1))] * h * 0.22; i ? c2.lineTo(x, y) : c2.moveTo(x, y); }
+      c2.stroke(); c2.fillStyle = '#777'; c2.font = '18px monospace'; c2.fillText(lab, 8, mid - h * 0.15);
+    });
+  };
+  if (v.kind === 'bars') v.draw = () => {
+    c2.fillStyle = '#000'; c2.fillRect(0, 0, w, h);
+    const bh = h / ROWS;
+    for (let i = 0; i < ROWS; i++) {
+      const a = column[i], y = h - (i + 1) * bh;
+      c2.fillStyle = '#1b1b18'; c2.fillRect(0, y + 1, w, bh - 2);
+      c2.fillStyle = `rgba(233,228,211,${0.25 + 0.75 * a})`; c2.fillRect(0, y + 1, w * a, bh - 2);
+    }
+    c2.fillStyle = '#777'; c2.font = '16px monospace';
+    c2.fillText(noteName(degToMidi(ROWS - 9)), w - 60, 16); c2.fillText(noteName(degToMidi(-8)), w - 60, h - 6);
+  };
+  if (v.kind === 'harm') v.draw = () => {
+    c2.fillStyle = '#000'; c2.fillRect(0, 0, w, h);
+    const cw = w / SW, ch = h / SH;
+    for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) { const a = Math.min(1, statMap[j * SW + i] * 2.5); if (a > 0.01) { c2.fillStyle = `rgba(233,228,211,${a})`; c2.fillRect(i * cw, h - (j + 1) * ch, cw - 0.5, ch - 0.5); } }
+    const px = meas.cx * w, py = (1 - meas.cy) * h;
+    c2.strokeStyle = '#e9c78f'; c2.lineWidth = 1.5;
+    c2.strokeRect(px - meas.sx * w, py - meas.sy * h, meas.sx * 2 * w, meas.sy * 2 * h);
+    c2.beginPath(); c2.moveTo(px - 8, py); c2.lineTo(px + 8, py); c2.moveTo(px, py - 8); c2.lineTo(px, py + 8); c2.stroke();
+    c2.fillStyle = '#ddd'; c2.font = '18px monospace';
+    c2.fillText(chord.names.join('  '), 8, 22);
+    c2.fillStyle = '#777'; c2.font = '14px monospace';
+    c2.fillText(`level ${meas.level.toFixed(3)}  width ${meas.sx.toFixed(2)}  height ${meas.cy.toFixed(2)}`, 8, h - 8);
+  };
+  if (v.kind === 'meter') v.draw = () => {
+    c2.fillStyle = '#000'; c2.fillRect(0, 0, w, h);
+    meterHist[meterIdx] = meter.peak; meterIdx = (meterIdx + 1) % meterHist.length;
+    const toY = (lin) => h - clamp01((20 * Math.log10(Math.max(1e-4, lin)) + 48) / 48) * h;
+    c2.strokeStyle = '#444'; c2.beginPath(); c2.moveTo(0, toY(1)); c2.lineTo(w, toY(1)); c2.stroke();
+    c2.strokeStyle = '#333'; c2.beginPath(); c2.moveTo(0, toY(0.5)); c2.lineTo(w, toY(0.5)); c2.stroke();
+    c2.strokeStyle = '#bdb8aa'; c2.lineWidth = 1.5; c2.beginPath();
+    for (let i = 0; i < meterHist.length; i++) { const k = (meterIdx + i) % meterHist.length, x = i / (meterHist.length - 1) * w, y = toY(meterHist[k]); i ? c2.lineTo(x, y) : c2.moveTo(x, y); }
+    c2.stroke();
+    c2.fillStyle = '#777'; c2.font = '14px monospace';
+    c2.fillText('0 dBFS', 6, toY(1) - 4); c2.fillText('-6', 6, toY(0.5) - 4);
+    c2.fillStyle = '#ddd'; c2.font = '16px monospace';
+    c2.fillText(`peak ${meter.hold > 0.0005 ? (20 * Math.log10(meter.hold)).toFixed(1) : '-inf'} dBFS   rms ${meter.rms > 0.0005 ? (20 * Math.log10(meter.rms)).toFixed(1) : '-inf'}   clips ${meter.clips}`, 8, 20);
+  };
+  views.push(v);
+  rack.appendChild(mod);
+}
+
+// ---------- stage: centre drag, or draw a waveform ----------
+let drag = null, stroke = [];
+const rel = (e) => { const r = stage.getBoundingClientRect(); return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]; };
+stage.addEventListener('pointerdown', (e) => {
+  if (e.target.id === 'start') return;
+  drag = e.pointerId; try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+  const [u, v] = rel(e);
+  if (armDraw) { stroke = [[u, v]]; dline.setAttribute('points', u + ',' + v); } else { P.cx = u; P.cy = 1 - v; }
+});
+stage.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== drag) return;
+  const [u, v] = rel(e);
+  if (armDraw) { stroke.push([u, v]); dline.setAttribute('points', stroke.map((p) => p.join(',')).join(' ')); } else { P.cx = u; P.cy = 1 - v; }
+});
+function finishStroke() {
+  if (stroke.length < 8) return;
+  const asp = W / H;
+  const sig = stroke.map(([u, v]) => [Math.max(-1, Math.min(1, ((u * 2 - 1) * asp) / 0.92)), Math.max(-1, Math.min(1, (1 - v * 2) / 0.92))]);
+  sig.push(sig[0]);
+  const len = [0]; for (let i = 1; i < sig.length; i++) len.push(len[i - 1] + Math.hypot(sig[i][0] - sig[i - 1][0], sig[i][1] - sig[i - 1][1]));
+  const total = len[len.length - 1] || 1;
+  const nx = new Float32Array(SHAPE_N), ny = new Float32Array(SHAPE_N);
+  let j = 0;
+  for (let i = 0; i < SHAPE_N; i++) {
+    const d = i / SHAPE_N * total; while (j < len.length - 2 && len[j + 1] < d) j++;
+    const k = (d - len[j]) / ((len[j + 1] - len[j]) || 1);
+    nx[i] = sig[j][0] + (sig[j + 1][0] - sig[j][0]) * k; ny[i] = sig[j][1] + (sig[j + 1][1] - sig[j][1]) * k;
+  }
+  let mx = 0, my = 0; for (let i = 0; i < SHAPE_N; i++) { mx += nx[i]; my += ny[i]; } mx /= SHAPE_N; my /= SHAPE_N;
+  let pk = 1e-6; for (let i = 0; i < SHAPE_N; i++) { nx[i] -= mx; ny[i] -= my; pk = Math.max(pk, Math.abs(nx[i]), Math.abs(ny[i])); }
+  for (let i = 0; i < SHAPE_N; i++) { nx[i] /= pk; ny[i] /= pk; }
+  shapeX = nx; shapeY = ny;
+  knobs.ratio(1); knobs.drift(0); segSetters.source(1, false);
+  setSource(1);
+}
+const endDrag = (e) => {
+  if (e.pointerId !== drag) return; drag = null;
+  if (armDraw) {
+    finishStroke(); dline.setAttribute('points', ''); armDraw = false; stage.classList.remove('arm'); banner.textContent = '';
+    document.querySelectorAll('.btn.on').forEach((b) => { if (b.textContent === 'Draw a shape') b.classList.remove('on'); });
+  }
+};
+stage.addEventListener('pointerup', endDrag); stage.addEventListener('pointercancel', endDrag);
+stage.addEventListener('dblclick', () => { if (!armDraw) { P.cx = 0.5; P.cy = 0.5; } });
+document.getElementById('start').addEventListener('click', (e) => { e.stopPropagation(); startAudio(); });
+
+const holdBtn = document.getElementById('hold'), muteBtn = document.getElementById('mute');
+const toggleHold = () => { hold = !hold; holdBtn.setAttribute('aria-pressed', hold); };
+const toggleMute = () => { muted = !muted; muteBtn.setAttribute('aria-pressed', muted); };
+holdBtn.addEventListener('click', toggleHold); muteBtn.addEventListener('click', toggleMute);
+document.getElementById('clear').addEventListener('click', clearLoop);
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea/i.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'h') toggleHold(); else if (k === 'c') clearLoop(); else if (k === 'm') toggleMute(); else if (k === 'r') recBtn.click();
+});
+
+// ---------- record 8 s ----------
+let take = null, saver = null;
+(async () => { try { if (window.claude && window.claude.use) saver = await window.claude.use('downloads'); } catch (_) {} })();
+async function offer(blob, name) {
+  const note = document.getElementById('dlnote');
+  if (saver) {
+    try { await saver.save({ filename: name, data: blob }); note.textContent = 'Saved ' + name; }
+    catch (e) { note.textContent = e && e.code === 'declined' ? 'Save cancelled.' : 'Saving is not available here (' + ((e && e.code) || 'error') + ').'; }
+  } else {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    note.textContent = 'Saved to your downloads folder.';
+  }
+}
+document.getElementById('dlav').addEventListener('click', () => take && offer(take.bv, take.vName));
+document.getElementById('dla').addEventListener('click', () => take && offer(take.ba, take.aName));
+const recBtn = document.getElementById('rec');
+function pickType(cands) { if (!window.MediaRecorder) return null; for (const t of cands) if (MediaRecorder.isTypeSupported(t)) return t; return ''; }
+recBtn.addEventListener('click', () => {
+  if (recBtn.disabled) return;
+  startAudio();
+  const vType = pickType(['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']);
+  if (vType === null) { banner.textContent = 'Recording is not supported in this browser.'; return; }
+  const aType = pickType(['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']) || '';
+  const vs = canvas.captureStream(60);
+  const both = new MediaStream([...vs.getVideoTracks(), ...au.recDest.stream.getAudioTracks()]);
+  const r1 = new MediaRecorder(both, vType ? { mimeType: vType, videoBitsPerSecond: 12e6 } : undefined);
+  const r2 = new MediaRecorder(au.recDest.stream, aType ? { mimeType: aType } : undefined);
+  const c1 = [], c2 = [];
+  r1.ondataavailable = (e) => e.data.size && c1.push(e.data);
+  r2.ondataavailable = (e) => e.data.size && c2.push(e.data);
+  let done = 0;
+  const finish = () => {
+    if (++done < 2) return;
+    const bv = new Blob(c1, { type: r1.mimeType || 'video/webm' }), ba = new Blob(c2, { type: r2.mimeType || 'audio/webm' });
+    const ext = (r1.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
+    if (take && take.url) URL.revokeObjectURL(take.url);
+    const uv = URL.createObjectURL(bv);
+    const vid = document.getElementById('takevid'); vid.src = uv; vid.play().catch(() => {});
+    take = { bv, ba, url: uv, vName: 'signal-console-loop.' + ext, aName: 'signal-console-sound.' + ((r2.mimeType || '').includes('mp4') ? 'mp4' : 'webm') };
+    document.getElementById('takeinfo').textContent = '8 s take · ' + (bv.size / 1e6).toFixed(1) + ' MB · ' + (r1.mimeType || 'video');
+    document.getElementById('take').classList.add('show');
+    recBtn.classList.remove('on'); recBtn.disabled = false; recBtn.textContent = 'Rec 8 s'; vs.getTracks().forEach((t) => t.stop());
+  };
+  r1.onstop = finish; r2.onstop = finish;
+  r1.start(); r2.start();
+  recBtn.classList.add('on'); recBtn.disabled = true;
+  let left = 8; recBtn.textContent = 'Rec ' + left;
+  const iv = setInterval(() => { left--; recBtn.textContent = 'Rec ' + left; if (left <= 0) { clearInterval(iv); r1.stop(); r2.stop(); } }, 1000);
+});
+
+window.__sc = { P, S, meas, column, chord, meter, get au() { return au; }, get ctx() { return ctx; }, startAudio, clearLoop,
+  step(n) { paused = true; let t = last; for (let i = 0; i < n; i++) { t += 1000 / 60; render(t); } }, run() { paused = false; last = performance.now(); acc = 0; } };
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
