@@ -1,4 +1,4 @@
-# Signal Console dev 0.3
+# Signal Console dev 0.4
 
 The hybrid successor : one browser instrument that joins the original Signal Console's tactile controls, Study 01's WebGL2 beam and feedback loop, and Study 02's visual-first audio. Everything lives in `index.html`. No dependencies at runtime.
 
@@ -6,7 +6,8 @@ The hybrid successor : one browser instrument that joins the original Signal Con
 
 - `modular-0.1` (git tag) : the modular instrument before the hardware refinement. `git checkout modular-0.1` or `git show modular-0.1:index.html > modular.html`.
 - `hardware-0.2` (git tag) : the pseudo-hardware visual system.
-- `dev-0.3` (git tag) : this version, with engines and programs.
+- `dev-0.3` (git tag) : engines and programs.
+- `dev-0.4` (git tag) : this version, with the ambient dub groove.
 - The original Pattern Computer 01 lives in its own repo (`SUYAJI/signal-console`) and deployment, untouched.
 
 ## Run it
@@ -63,6 +64,22 @@ The Program module chooses how the x/y signal becomes light before it enters the
 
 Programs (strip under the display, keys 1–6, or `#id` in the URL) are starting configurations across every module, not locked scenes :
 Lissajous, Caustic, Raster, Murmuration, Bloom, Signature.
+
+## Groove (0.4)
+
+An optional ambient dub accompaniment, off until you switch it on (Groove module, or **G**).
+
+- Half-time pattern at 78–88 BPM : a soft lowpassed kick on one, a muted rim on the half bar, quiet swung hats and shaker, a faint hiss and crackle.
+- Dub delay on a dotted eighth with darkening repeats and slight tape wobble, plus a generated room. A delay throw on the rim every four bars, an open hat closing each eight-bar phrase.
+- The kick is tuned to the Harmony root; a soft sub on alternate bars follows the chord root the image is choosing.
+- Front : On/Off, Level, Tempo, Vary (how much happens around the fixed kick and rim). Inside : Swing, Dub, Space, and a view of the bar being played.
+- Scheduled on the audio clock with a short lookahead, independent of frame rate. Each program sets its own tempo and Vary but never switches the groove on.
+- While the groove runs, the score playhead locks to whole bars (Sweep picks 1, 2, 4 or 8 bars per pass). The playhead line itself is no longer drawn.
+
+## Modes
+
+- **Instrument** : synthesis, optional groove, interactive visuals.
+- **Music reactive** (next pass) : `input.attach()` a supplied recording. Attaching switches the mode to reactive and turns the groove off; detaching restores it if it was on.
 
 ## Extension point for audio input (next pass)
 

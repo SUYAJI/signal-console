@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Signal Console · dev 0.3</title>
+<title>Signal Console · dev 0.4</title>
 <style>
   :root {
     /* graphite chassis, bone markings, one warm signal colour */
@@ -151,7 +151,7 @@
 </defs></svg>
 <div class="wrap">
   <header>
-    <h1>Signal Console <span>· dev 0.3 · one signal, seen and heard</span></h1>
+    <h1>Signal Console <span>· dev 0.4 · one signal, seen and heard</span></h1>
     <div class="transport">
       <button class="btn" id="hold" aria-pressed="false" title="Stop drawing the beam into the loop (H)">Hold beam</button>
       <button class="btn plain" id="clear" title="Empty the loop (C)">Clear</button>
@@ -167,7 +167,7 @@
     <button class="start" id="start">Start sound</button>
   </div></div>
   <div class="readout">
-    <span><b>Drag</b> on the output moves the loop's centre · <b>double-click</b> recentres · knobs : drag, wheel, arrows · <b>H</b> hold · <b>C</b> clear · <b>M</b> mute · <b>R</b> record</span>
+    <span><b>Drag</b> on the output moves the loop's centre · <b>double-click</b> recentres · knobs : drag, wheel, arrows · <b>H</b> hold · <b>C</b> clear · <b>M</b> mute · <b>G</b> groove · <b>R</b> record · <b>1–6</b> programs</span>
     <span id="perf"></span>
   </div>
 
@@ -191,7 +191,7 @@
 'use strict';
 
 // =====================================================================
-// Signal Console dev 0.3 : engines and programs over the 0.2 hardware instrument
+// Signal Console dev 0.4 : ambient dub groove over the 0.3 engines and programs
 // One signal path:  BEAM (x,y audio-rate) -> ENGINE (figure / waves / raster / flow) -> LOOP (feedback image) -> READER (measurements)
 //                   BEAM is heard directly (x left, y right).
 //                   READER drives CHORD (3 pitched voices, harmony-constrained) and SCORE (24 bands).
@@ -212,10 +212,12 @@ const P = {
   vBeam: 0.6, vChord: 0.5, vScore: 0.0, sweep: 0.25,
   // out
   master: 0.6, tone: 12000, echo: 1,
+  // groove
+  gOn: 0, gLevel: 0.5, gTempo: 82, gVary: 0.35, gSwing: 0.58, gDub: 0.5, gSpace: 0.4,
   cx: 0.5, cy: 0.5,
 };
 const S = { ...P };
-const NO_SLEW = new Set(['source', 'mirror', 'scale', 'echo', 'root', 'engine']);
+const NO_SLEW = new Set(['source', 'mirror', 'scale', 'echo', 'root', 'engine', 'gOn', 'gTempo']);
 const ENGINES = ['FIGURE', 'WAVES', 'RASTER', 'FLOW'];
 let hold = false, muted = false, phase = 0, playX = 0;
 const knobs = {}, segSetters = {}, segPlacers = [];
@@ -669,6 +671,7 @@ function updateAudio() {
   }
   for (let i = 0; i < ROWS; i++) { const a = clamp01((column[i] - 0.04) * 2.2); au.bank[i].a.gain.setTargetAtTime(a * a * 0.9, now, 0.012); }
   updateChord(now);
+  groove.update(now);
   input.analyse();
   au.toneF.frequency.setTargetAtTime(S.tone, now, 0.05);
   au.master.gain.setTargetAtTime(muted ? 0 : S.master, now, T);
@@ -681,6 +684,161 @@ function updateAudio() {
   if (pk >= 0.999) meter.clips++;
 }
 
+// ---------- groove : ambient dub accompaniment ----------
+// A sparse half-time pattern, synthesised per hit and scheduled on the audio clock with a short lookahead, never on frames.
+// It feeds the same bus as the voices, so Tone, the limiter, Level and the recorder all include it.
+// Kick and sub are tuned to the harmony : the kick sits on the Root, the sub follows the chord root the image is choosing.
+const groove = {
+  on: false, nodes: null, timer: 0, next: 0, step: 0, bar: 0, marks: [], kicks: [], seed: 7, pattern: null, throwUntil: 0, resumeAfter: false,
+  rnd() { this.seed = (this.seed * 16807) % 2147483647; return (this.seed - 1) / 2147483646; },
+  lowMidi(m) { let x = ((Math.round(m) % 12) + 12) % 12 + 24; if (x < 28) x += 12; return x; },   // E1 .. D#2, 41-78 Hz
+  build() {
+    const g = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    const out = g(0); out.connect(au.bus);
+    const dry = g(1); dry.connect(out);
+    const nb = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // dub delay : dotted eighth, each repeat darker and thinner, a slow tape wobble on the time
+    const dIn = g(0.5), delay = ctx.createDelay(2), fb = g(0.45), hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter(), dOut = g(0.8);
+    hp.type = 'highpass'; hp.frequency.value = 380; lp.type = 'lowpass'; lp.frequency.value = 2300;
+    delay.delayTime.value = 0.75 * 60 / P.gTempo;
+    dIn.connect(delay); delay.connect(hp); hp.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(dOut); dOut.connect(out);
+    const wob = ctx.createOscillator(), wobG = g(0.0018); wob.frequency.value = 0.31; wob.connect(wobG); wobG.connect(delay.delayTime); wob.start();
+    // space : a generated decaying-noise room, fed by the percussion and the delay
+    const len = Math.floor(ctx.sampleRate * 2.4), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const ch = ir.getChannelData(c); for (let i = 0; i < len; i++) { const t = i / len; ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3.4) * Math.min(1, t * 250); } }
+    const verb = ctx.createConvolver(); verb.buffer = ir; const vIn = g(1), vOut = g(0.3); vIn.connect(verb); verb.connect(vOut); vOut.connect(out); dOut.connect(vIn);
+    // texture : a faint band-limited hiss under everything
+    const texF = ctx.createBiquadFilter(); texF.type = 'bandpass'; texF.frequency.value = 2600; texF.Q.value = 0.6;
+    const texG = g(0.006); texF.connect(texG); texG.connect(out);
+    this.nodes = { out, dry, nb, dIn, delay, fb, dOut, vIn, vOut, wob, texF, texG, tex: null };
+  },
+  // per-hit routing : dry, dub send, space send
+  route(node, dub, space) {
+    const n = this.nodes; node.connect(n.dry);
+    if (dub > 0) { const s = ctx.createGain(); s.gain.value = dub; node.connect(s); s.connect(n.dIn); }
+    if (space > 0) { const s = ctx.createGain(); s.gain.value = space; node.connect(s); s.connect(n.vIn); }
+  },
+  noise(t, dur) { const s = ctx.createBufferSource(); s.buffer = this.nodes.nb; s.start(t, Math.random() * 0.7); s.stop(t + dur); return s; },
+  kick(t, v) {
+    const f = midiToFreq(this.lowMidi(P.root));
+    const o = ctx.createOscillator(), a = ctx.createGain(), lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 180;
+    o.frequency.setValueAtTime(f * 2.4, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(0.36 * v, t + 0.008); a.gain.setTargetAtTime(0, t + 0.04, 0.17);
+    o.connect(lp); lp.connect(a); this.route(a, 0, 0); o.start(t); o.stop(t + 1.3);
+    this.kicks.push(t); if (this.kicks.length > 8) this.kicks.shift();
+  },
+  sub(t, v) {
+    const f = midiToFreq(this.lowMidi(chord.midis[0] || P.root));
+    const o = ctx.createOscillator(), a = ctx.createGain();
+    o.frequency.value = f;
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(0.2 * v, t + 0.14); a.gain.setTargetAtTime(0, t + 0.5, 0.55);
+    o.connect(a); this.route(a, 0, 0); o.start(t); o.stop(t + 3.5);
+  },
+  rim(t, v, dub) {
+    const s = this.noise(t, 0.25), bp = ctx.createBiquadFilter(), a = ctx.createGain();
+    bp.type = 'bandpass'; bp.frequency.value = 1750; bp.Q.value = 1.3;
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(0.3 * v, t + 0.002); a.gain.setTargetAtTime(0, t + 0.004, 0.032);
+    const o = ctx.createOscillator(), oa = ctx.createGain(); o.type = 'triangle'; o.frequency.value = 390;
+    oa.gain.setValueAtTime(0.16 * v, t); oa.gain.setTargetAtTime(0, t, 0.018);
+    const mix = ctx.createGain(); s.connect(bp); bp.connect(a); a.connect(mix); o.connect(oa); oa.connect(mix);
+    this.route(mix, dub, 0.35); o.start(t); o.stop(t + 0.2);
+  },
+  hat(t, v, open) {
+    const s = this.noise(t, open ? 0.4 : 0.1), hp = ctx.createBiquadFilter(), a = ctx.createGain(), pan = ctx.createStereoPanner();
+    hp.type = 'highpass'; hp.frequency.value = 7200; pan.pan.value = (this.rnd() - 0.5) * 0.5;
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(0.07 * v, t + 0.001); a.gain.setTargetAtTime(0, t + 0.002, open ? 0.09 : 0.016);
+    s.connect(hp); hp.connect(a); a.connect(pan); this.route(pan, open ? 0.25 : 0.06, 0.18);
+  },
+  shaker(t, v) {
+    const s = this.noise(t, 0.15), bp = ctx.createBiquadFilter(), a = ctx.createGain();
+    bp.type = 'bandpass'; bp.frequency.value = 5200; bp.Q.value = 1.8;
+    a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(0.045 * v, t + 0.012); a.gain.setTargetAtTime(0, t + 0.02, 0.025);
+    s.connect(bp); bp.connect(a); this.route(a, 0.04, 0.25);
+  },
+  crackle(t) {
+    const s = this.noise(t, 0.004), hp = ctx.createBiquadFilter(), a = ctx.createGain();
+    hp.type = 'highpass'; hp.frequency.value = 2500; a.gain.value = 0.012 + 0.03 * this.rnd();
+    s.connect(hp); hp.connect(a); a.connect(this.nodes.dry);
+  },
+  // one bar of sixteenths : kick on one, rim on the half bar (a one-drop feel at half time), everything else sparse and probabilistic
+  plan() {
+    const v = S.gVary, r = () => this.rnd(), p = Array.from({ length: 16 }, () => ({})), phrase = this.bar % 8;
+    p[0].k = 1;
+    if (r() < 0.25 + 0.35 * v) p[10].k = 0.5;
+    if (v > 0.55 && r() < v - 0.45) p[7].k = 0.28;
+    if (this.bar % 2 === 0) p[0].sub = 1;
+    p[8].r = 0.85;
+    if (r() < 0.22 * v) p[14].r = 0.2;
+    for (const i of [2, 6, 10, 14]) p[i].h = 0.5 + 0.25 * r();
+    for (let i = 1; i < 16; i += 2) { if (r() < 0.1 + 0.45 * v) p[i].h = 0.12 + 0.18 * r(); if (r() < 0.12 + 0.35 * v) p[i].s = 0.4 + 0.5 * r(); }
+    if (phrase === 7) p[14].o = 1;                      // an open hat to close the eight-bar phrase
+    if (phrase === 3 || phrase === 7) p[8].thr = 1;     // a delay throw on the rim every four bars
+    if (phrase === 0 && this.bar > 0 && r() < 0.5) p[2].h = p[6].h = 0;   // the hats breathe out at the top of a phrase
+    for (let i = 0; i < 16; i++) if (r() < 0.04 + 0.12 * v) p[i].c = 1;
+    this.pattern = p;
+  },
+  play(i, t0) {
+    const sd = 60 / P.gTempo / 4;
+    if (i === 0) { this.plan(); this.marks.push({ t: t0, bar: this.bar }); if (this.marks.length > 8) this.marks.shift(); }
+    const t = t0 + (i % 2 ? (S.gSwing - 0.5) * 2 * sd : 0), e = this.pattern[i];
+    if (e.k) this.kick(t0, e.k);
+    if (e.sub) this.sub(t0, e.sub);
+    if (e.r) {
+      this.rim(t, e.r, e.thr ? 0.9 : 0.3 * S.gDub + 0.1);
+      if (e.thr) { const n = this.nodes; this.throwUntil = t + sd * 10; n.fb.gain.setTargetAtTime(0.7, t, 0.02); n.fb.gain.setTargetAtTime(0.3 + 0.35 * S.gDub, t + sd * 6, 0.4); }
+    }
+    if (e.h) this.hat(t, e.h, false);
+    if (e.o) this.hat(t, 0.6, true);
+    if (e.s) this.shaker(t, e.s);
+    if (e.c) this.crackle(t + sd * this.rnd());
+  },
+  tick() {
+    if (!this.on || !ctx) return;
+    const ahead = document.hidden ? 1.2 : 0.15;
+    if (this.next < ctx.currentTime) this.next = ctx.currentTime + 0.02;   // recover after a stall without a burst of late hits
+    while (this.next < ctx.currentTime + ahead) {
+      this.play(this.step, this.next);
+      this.next += 60 / P.gTempo / 4; this.step = (this.step + 1) % 16; if (this.step === 0) this.bar++;
+    }
+  },
+  start() {
+    if (this.on) return;
+    if (!this.nodes) this.build();
+    const n = this.nodes;
+    if (!n.tex) { n.tex = ctx.createBufferSource(); n.tex.buffer = n.nb; n.tex.loop = true; n.tex.connect(n.texF); n.tex.start(); }
+    this.on = true; this.step = 0; this.bar = 0; this.marks.length = 0; this.next = ctx.currentTime + 0.08;
+    n.out.gain.setTargetAtTime(S.gLevel * 0.8, ctx.currentTime, 0.05);
+    this.tick(); this.timer = setInterval(() => this.tick(), 25);
+  },
+  stop() {
+    if (!this.on) return;
+    this.on = false; clearInterval(this.timer); this.timer = 0;
+    const n = this.nodes; n.out.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+    setTimeout(() => { if (!this.on && n.tex) { try { n.tex.stop(); n.tex.disconnect(); } catch (_) {} n.tex = null; } }, 2500);
+  },
+  update(now) {
+    if (!this.nodes) return;
+    const n = this.nodes;
+    n.out.gain.setTargetAtTime(this.on ? S.gLevel * 0.8 : 0, now, 0.08);
+    n.delay.delayTime.setTargetAtTime(0.75 * 60 / P.gTempo, now, 0.2);
+    if (now > this.throwUntil) n.fb.gain.setTargetAtTime(0.3 + 0.35 * S.gDub, now, 0.2);
+    n.dOut.gain.setTargetAtTime(0.4 + 0.6 * S.gDub, now, 0.1);
+    n.vOut.gain.setTargetAtTime(0.6 * S.gSpace, now, 0.1);
+    n.texG.gain.setTargetAtTime(0.003 + 0.008 * S.gVary, now, 0.3);
+  },
+  mark(now) { let m = null; for (const x of this.marks) if (x.t <= now) m = x; return m; },
+  // the score playhead locks to whole bars while the groove runs : Sweep picks 1, 2, 4 or 8 bars per pass
+  playPos(sweep) {
+    const now = ctx.currentTime, m = this.mark(now); if (!m) return null;
+    const barDur = 240 / P.gTempo, bars = Math.max(1, Math.min(8, Math.pow(2, Math.round(Math.log2(1 / (sweep * barDur))))));
+    return (((m.bar % bars) + (now - m.t) / barDur) / bars) % 1;
+  },
+  curStep() { if (!ctx) return -1; const now = ctx.currentTime, m = this.mark(now); return m ? Math.floor((now - m.t) / (15 / P.gTempo)) % 16 : -1; },
+  kickEnv() { if (!ctx) return 0; const now = ctx.currentTime; let k = -10; for (const t of this.kicks) if (t <= now) k = t; return Math.exp(-(now - k) / 0.15); },
+};
+function setGroove(v) { if (v) { startAudio(); groove.start(); } else groove.stop(); }
+
 // ---------- fixed-step visual loop ----------
 const STEP = 1 / 60;
 let acc = 0, last = performance.now(), fc = 0, fpsT = last, stepsThisFrame = 0, renderMs = 0;
@@ -692,7 +850,8 @@ function stepLoop() {
   const k = 1 - Math.exp(-STEP / 0.09), ms = mod.routes.length ? mod.collect() : null;
   for (const key in P) { const target = P[key] + (ms && ms[key] ? ms[key] : 0); S[key] = NO_SLEW.has(key) ? P[key] : S[key] + (target - S[key]) * k; }
   phase += S.drift * STEP * 6.2831853;
-  playX = (playX + S.sweep * STEP) % 1;
+  const gp = groove.on && S.sweep > 0.001 ? groove.playPos(S.sweep) : null;
+  playX = gp !== null ? gp : (playX + S.sweep * STEP) % 1;
   const bc = hsvJS(((S.hue % 1) + 1) % 1, 0.72, 1); beamColor[0] = bc[0]; beamColor[1] = bc[1]; beamColor[2] = bc[2];
 
   // loop A -> B
@@ -847,7 +1006,7 @@ function render(now) {
     } else v.draw();
   }
   gl.viewport(0, 0, W, H); gl.uniform2f(vu.uRes, W, H); gl.uniform1i(vu.uMode, 0);
-  gl.uniform1f(vu.uPlay, playX); gl.uniform1f(vu.uShowPlay, P.vScore > 0.01 ? 1 : 0.2);
+  gl.uniform1f(vu.uPlay, playX); gl.uniform1f(vu.uShowPlay, 0);   // the score still reads the playhead column; the line itself is not drawn
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1009,6 +1168,21 @@ const MODULES = [
     back: { view: 'bars', note: 'The column under the playhead, one sine per band, tuned to the Harmony scale. Low notes at the bottom.', controls: [] },
   },
   {
+    name: 'Groove', role: 'a quiet half-time dub pulse under the voices · kick and sub follow the harmony',
+    front: [
+      { seg: ['Groove', 'gOn', [['OFF', 0], ['ON', 1]], (v) => setGroove(v)] },
+      { key: 'gLevel', label: 'Level', curve: lin(0, 1), def: 0.5, fmt: f2 },
+      { key: 'gTempo', label: 'Tempo', curve: lin(78, 88), step: 1, def: 82, fmt: (v) => Math.round(v) + ' bpm' },
+      { key: 'gVary', label: 'Vary', curve: lin(0, 1), def: 0.35, fmt: f2 },
+    ],
+    back: { view: 'groove', note: 'This bar as it is being played. Kick on one, rim on the half bar, everything else is chosen each bar by Vary. While the groove runs the score playhead locks to whole bars.',
+      controls: [
+        { key: 'gSwing', label: 'Swing', curve: lin(0.5, 0.68), def: 0.58, fmt: (v) => Math.round(v * 100) + '%', small: true },
+        { key: 'gDub', label: 'Dub', curve: lin(0, 1), def: 0.5, fmt: f2, small: true },
+        { key: 'gSpace', label: 'Space', curve: lin(0, 1), def: 0.4, fmt: f2, small: true },
+      ] },
+  },
+  {
     name: 'Out', role: 'level, tone and the recorder',
     front: [
       { key: 'master', label: 'Level', curve: lin(0, 1), def: 0.6, fmt: f2 },
@@ -1024,22 +1198,22 @@ const MODULES = [
 const PRESETS = [
   { id: 'lissajous', name: 'Lissajous', p: { engine: 0, detail: 0.5, energy: 0.5, inject: 1, source: 0, ratio: 1.5, drift: 0.12, fold: 0, size: 0.6, pitch: 110,
       persist: 0.955, zoom: 1.012, rotate: 0.006, grow: 0, blur: 0.15, hue: 0.08, shift: 0.004, mirror: 0,
-      root: 48, scale: 0, cons: 1, glide: 0.12, vBeam: 0.6, vChord: 0.5, vScore: 0, sweep: 0.25, tone: 12000, echo: 1 } },
+      root: 48, scale: 0, cons: 1, glide: 0.12, vBeam: 0.6, vChord: 0.5, vScore: 0, sweep: 0.25, tone: 12000, echo: 1, gTempo: 84, gVary: 0.35 } },
   { id: 'caustic', name: 'Caustic', p: { engine: 1, detail: 0.5, energy: 0.55, inject: 0.5, source: 0, ratio: 4 / 3, drift: 0.2, fold: 0, size: 0.8, pitch: 110,
       persist: 0.9, zoom: 1.0, rotate: 0, grow: 0.8, blur: 0.1, hue: 0.5, shift: 0.002, mirror: 0,
-      root: 50, scale: 3, cons: 1, glide: 0.3, vBeam: 0.25, vChord: 0.45, vScore: 0.5, sweep: 0.35, tone: 6000, echo: 1 } },
+      root: 50, scale: 3, cons: 1, glide: 0.3, vBeam: 0.25, vChord: 0.45, vScore: 0.5, sweep: 0.35, tone: 6000, echo: 1, gTempo: 80, gVary: 0.3 } },
   { id: 'raster', name: 'Raster', p: { engine: 2, detail: 0.22, energy: 0.6, inject: 0.8, source: 0, ratio: 1, drift: 0.25, fold: 0.2, size: 0.8, pitch: 110,
       persist: 0.92, zoom: 1.0, rotate: 0, grow: 0, blur: 0.08, hue: 0.95, shift: 0, mirror: 0,
-      root: 45, scale: 2, cons: 0.5, glide: 0.02, vBeam: 0.7, vChord: 0.3, vScore: 0, sweep: 0.6, tone: 9000, echo: 0 } },
+      root: 45, scale: 2, cons: 0.5, glide: 0.02, vBeam: 0.7, vChord: 0.3, vScore: 0, sweep: 0.6, tone: 9000, echo: 0, gTempo: 88, gVary: 0.5 } },
   { id: 'murmuration', name: 'Murmuration', p: { engine: 3, detail: 0.5, energy: 0.5, inject: 1, source: 0, ratio: 2, drift: 0.08, fold: 0, size: 0.7, pitch: 110,
       persist: 0.95, zoom: 1.004, rotate: 0.003, grow: -0.6, blur: 0.2, hue: 0.62, shift: 0.003, mirror: 0,
-      root: 43, scale: 1, cons: 1, glide: 0.6, vBeam: 0.2, vChord: 0.6, vScore: 0.15, sweep: 0.15, tone: 5000, echo: 1 } },
+      root: 43, scale: 1, cons: 1, glide: 0.6, vBeam: 0.2, vChord: 0.6, vScore: 0.15, sweep: 0.15, tone: 5000, echo: 1, gTempo: 78, gVary: 0.25 } },
   { id: 'bloom', name: 'Bloom', p: { engine: 0, detail: 0.3, energy: 0.5, inject: 0.9, source: 0, ratio: 1.25, drift: 0.3, fold: 0.15, size: 0.5, pitch: 110,
       persist: 0.95, zoom: 1.025, rotate: 0.02, grow: 0, blur: 0.05, hue: 0.1, shift: 0.01, mirror: 0,
-      root: 48, scale: 4, cons: 0.7, glide: 0.08, vBeam: 0.5, vChord: 0.35, vScore: 0, sweep: 0.25, tone: 10000, echo: 1 } },
+      root: 48, scale: 4, cons: 0.7, glide: 0.08, vBeam: 0.5, vChord: 0.35, vScore: 0, sweep: 0.25, tone: 10000, echo: 1, gTempo: 86, gVary: 0.45 } },
   { id: 'signature', name: 'Signature', p: { engine: 0, detail: 0.45, energy: 0.5, inject: 1, source: 1, ratio: 1, drift: 0.05, fold: 0, size: 0.75, pitch: 110,
       persist: 0.96, zoom: 1.01, rotate: -0.004, grow: 0, blur: 0.2, hue: 0.02, shift: 0.001, mirror: 0,
-      root: 53, scale: 0, cons: 1, glide: 0.2, vBeam: 0.4, vChord: 0.5, vScore: 0.25, sweep: 0.2, tone: 8000, echo: 1 } },
+      root: 53, scale: 0, cons: 1, glide: 0.2, vBeam: 0.4, vChord: 0.5, vScore: 0.25, sweep: 0.2, tone: 8000, echo: 1, gTempo: 82, gVary: 0.35 } },
 ];
 const REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let activePreset = -1;
@@ -1067,6 +1241,7 @@ const mod = {
   sources: {
     reader: () => ({ level: meas.level, cx: meas.cx, cy: meas.cy, width: meas.sx, height: meas.sy }),
     audio: () => inputMeas,
+    groove: () => ({ kick: groove.kickEnv() }),
   },
   routes: [],   // e.g. { src: 'audio', field: 'level', key: 'size', depth: 0.4, offset: 0 }
   sum: {},
@@ -1076,8 +1251,13 @@ const mod = {
 // and, by default, heard through the output chain. No controls are bound to it yet; the next pass adds the routing surface.
 const input = {
   node: null, analyser: null, monitor: null, buf: null, freq: null, src: null,
+  // Two modes : 'instrument' (synthesis, optional groove) and 'reactive' (a supplied recording drives the visuals).
+  // Attaching a recording switches to reactive and turns the groove off; detaching restores it if it was on.
+  mode: 'instrument',
   attach(source, { listen = true } = {}) {
     startAudio(); this.detach();
+    this.mode = 'reactive';
+    if (groove.on) { groove.resumeAfter = true; segSetters.gOn(0, true); }
     if (source instanceof HTMLMediaElement) this.node = ctx.createMediaElementSource(source);
     else if (window.MediaStream && source instanceof MediaStream) this.node = ctx.createMediaStreamSource(source);
     else this.node = source;
@@ -1087,7 +1267,11 @@ const input = {
     this.node.connect(this.analyser); this.node.connect(this.monitor); this.monitor.connect(au.bus);
     this.src = source; return this;
   },
-  detach() { if (this.node) { try { this.node.disconnect(); this.monitor.disconnect(); } catch (_) {} } this.node = this.analyser = this.monitor = this.src = null; },
+  detach() {
+    if (this.node) { try { this.node.disconnect(); this.monitor.disconnect(); } catch (_) {} }
+    const was = this.node; this.node = this.analyser = this.monitor = this.src = null;
+    if (was) { this.mode = 'instrument'; if (groove.resumeAfter) { groove.resumeAfter = false; segSetters.gOn(1, true); } }
+  },
   analyse() {
     if (!this.analyser) return;
     this.analyser.getFloatTimeDomainData(this.buf); this.analyser.getFloatFrequencyData(this.freq);
@@ -1165,6 +1349,21 @@ for (const m of MODULES) {
     c2.fillText(chord.names.join('  '), 8, 22);
     c2.fillStyle = '#777'; c2.font = '14px monospace';
     c2.fillText(`level ${meas.level.toFixed(3)}  width ${meas.sx.toFixed(2)}  height ${meas.cy.toFixed(2)}`, 8, h - 8);
+  };
+  if (v.kind === 'groove') v.draw = () => {
+    c2.fillStyle = '#000'; c2.fillRect(0, 0, w, h);
+    const rows = [['k', 'kick'], ['r', 'rim'], ['h', 'hat'], ['s', 'shkr']], cw = (w - 60) / 16, rh = (h - 30) / rows.length, cur = groove.on ? groove.curStep() : -1;
+    c2.font = '14px monospace';
+    rows.forEach(([key, lab], j) => {
+      const y = 22 + j * rh; c2.fillStyle = '#666'; c2.fillText(lab, 6, y + rh * 0.65);
+      for (let i = 0; i < 16; i++) {
+        const x = 56 + i * cw, val = groove.pattern ? (groove.pattern[i][key] || (key === 'h' && groove.pattern[i].o ? 0.8 : 0)) : 0;
+        c2.fillStyle = i === cur ? '#2c2a24' : (i % 4 === 0 ? '#161614' : '#0e0e0d'); c2.fillRect(x + 1, y + 2, cw - 2, rh - 4);
+        if (val) { c2.fillStyle = `rgba(233,199,143,${0.25 + 0.75 * Math.min(1, val)})`; c2.fillRect(x + 3, y + 4 + (rh - 8) * (1 - Math.min(1, val)), cw - 6, (rh - 8) * Math.min(1, val)); }
+      }
+    });
+    c2.fillStyle = '#ddd'; c2.font = '15px monospace';
+    c2.fillText(groove.on ? `bar ${groove.bar + 1}  ·  ${Math.round(P.gTempo)} bpm  ·  root ${noteName(groove.lowMidi(P.root))}` : 'groove off', 6, 16);
   };
   if (v.kind === 'meter') v.draw = () => {
     c2.fillStyle = '#000'; c2.fillRect(0, 0, w, h);
@@ -1251,6 +1450,7 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'h') toggleHold(); else if (k === 'c') clearLoop(); else if (k === 'm') toggleMute(); else if (k === 'r') recBtn.click();
   else if (k >= '1' && k <= '9' && PRESETS[+k - 1]) applyPreset(+k - 1, true);
+  else if (k === 'g') segSetters.gOn(P.gOn ? 0 : 1, true);
 });
 
 // ---------- record 8 s ----------
@@ -1303,7 +1503,7 @@ recBtn.addEventListener('click', () => {
   const iv = setInterval(() => { left--; recBtn.textContent = 'Rec ' + left; if (left <= 0) { clearInterval(iv); r1.stop(); r2.stop(); } }, 1000);
 });
 
-window.__sc = { P, S, meas, column, chord, meter, mod, input, inputMeas, PRESETS, applyPreset, get activePreset() { return activePreset; }, get lowPerf() { return lowPerf; }, get au() { return au; }, get ctx() { return ctx; }, startAudio, clearLoop,
+window.__sc = { groove, setGroove, P, S, meas, column, chord, meter, mod, input, inputMeas, PRESETS, applyPreset, get activePreset() { return activePreset; }, get lowPerf() { return lowPerf; }, get au() { return au; }, get ctx() { return ctx; }, startAudio, clearLoop,
   step(n) { paused = true; let t = last; for (let i = 0; i < n; i++) { t += 1000 / 60; render(t); } }, run() { paused = false; last = performance.now(); acc = 0; } };
 requestAnimationFrame(frame);
 const placeSegs = () => segPlacers.forEach((f) => f());
