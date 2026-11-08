@@ -1,11 +1,12 @@
-# Signal Console dev 0.2
+# Signal Console dev 0.3
 
 The hybrid successor : one browser instrument that joins the original Signal Console's tactile controls, Study 01's WebGL2 beam and feedback loop, and Study 02's visual-first audio. Everything lives in `index.html`. No dependencies at runtime.
 
 ## Versions
 
 - `modular-0.1` (git tag) : the modular instrument before the hardware refinement. `git checkout modular-0.1` or `git show modular-0.1:index.html > modular.html`.
-- `hardware-0.2` (git tag) : this version, with the pseudo-hardware visual system.
+- `hardware-0.2` (git tag) : the pseudo-hardware visual system.
+- `dev-0.3` (git tag) : this version, with engines and programs.
 - The original Pattern Computer 01 lives in its own repo (`SUYAJI/signal-console`) and deployment, untouched.
 
 ## Run it
@@ -50,6 +51,24 @@ Visuals step at a fixed 60 Hz with parameter slew, so the behaviour is the same 
 - Horizontal spread places voice 2 (one to two octaves above the root) ; horizontal centroid places voice 3 (up to an octave and a fifth).
 - **Conson.** is a ladder of allowed pitch sets for the upper voices : `chord` (triad tones), `scale` (any degree), `semi` (any semitone), and only below 0.08 does it loosen toward the raw, unquantized interval. Each candidate is chosen with a cost that favours the pitch nearest the previous one, so lines move by step where they can.
 - **Glide** is the portamento time. Level follows picture brightness (30 ms up, 250 ms down) ; the chord lowpass opens with spread.
+
+## Engines and programs (0.3)
+
+The Program module chooses how the x/y signal becomes light before it enters the loop. Every engine feeds the same loop and reader, so Loop, Harmony, Voices and Out act on all of them.
+
+- FIGURE : the signal drawn as points (the original beam).
+- WAVES : ripples radiate from twelve points along the figure and interfere. Detail sets wavelength, Energy sets phase speed.
+- RASTER : x is scanned along rows and y along columns, like a video synth. Detail sets how much of the signal each scan covers.
+- FLOW : 16 384 GPU particles, each tied to a point of the figure by a spring and pushed along the loop's own brightness contours.
+
+Programs (strip under the display, keys 1–6, or `#id` in the URL) are starting configurations across every module, not locked scenes :
+Lissajous, Caustic, Raster, Murmuration, Bloom, Signature.
+
+## Extension point for audio input (next pass)
+
+- `input.attach(mediaElementOrStream)` analyses an external source (level, transient, spectral centroid, 8 bands) into `inputMeas` and routes it through the output chain.
+- `mod.routes` adds `(source value - offset) * depth` to any parameter before slew, so a route behaves like a hand on a knob. Sources : `reader` (the loop measurements) and `audio` (the input).
+- Nothing is bound to the input yet ; no UI exposes it.
 
 ## Hardware language (0.2)
 

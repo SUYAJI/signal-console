@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Signal Console · dev 0.2</title>
+<title>Signal Console · dev 0.3</title>
 <style>
   :root {
     /* graphite chassis, bone markings, one warm signal colour */
@@ -65,6 +65,9 @@
   .readout b { color: var(--dim); font-weight: 500; }
   .readout span span { margin-right: 14px; }
 
+  .programs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; padding: 8px 10px; border-radius: 5px;
+              background: linear-gradient(180deg, var(--panel-lo), var(--panel)); box-shadow: var(--sunk); }
+  .programs .plabel { font: 9.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin-right: 6px; text-shadow: 0 1px 0 rgba(0,0,0,.8); }
   .take { display: none; gap: 14px; align-items: center; background: var(--panel-lo); border-radius: 5px; padding: 10px; margin-bottom: 14px; box-shadow: var(--sunk); }
   .take.show { display: flex; }
   .take video { width: 240px; aspect-ratio: 16/9; background: #000; border-radius: 2px; }
@@ -148,7 +151,7 @@
 </defs></svg>
 <div class="wrap">
   <header>
-    <h1>Signal Console <span>· dev 0.2 · one signal, seen and heard</span></h1>
+    <h1>Signal Console <span>· dev 0.3 · one signal, seen and heard</span></h1>
     <div class="transport">
       <button class="btn" id="hold" aria-pressed="false" title="Stop drawing the beam into the loop (H)">Hold beam</button>
       <button class="btn plain" id="clear" title="Empty the loop (C)">Clear</button>
@@ -168,6 +171,8 @@
     <span id="perf"></span>
   </div>
 
+  <div class="programs" id="programs"><span class="plabel">Programs</span></div>
+
   <div class="take" id="take">
     <video id="takevid" controls loop playsinline></video>
     <div class="links">
@@ -186,8 +191,8 @@
 'use strict';
 
 // =====================================================================
-// Signal Console dev 0.2 : hardware refinement over the 0.1 modular instrument
-// One signal path:  BEAM (x,y audio-rate) -> LOOP (feedback image) -> READER (measurements)
+// Signal Console dev 0.3 : engines and programs over the 0.2 hardware instrument
+// One signal path:  BEAM (x,y audio-rate) -> ENGINE (figure / waves / raster / flow) -> LOOP (feedback image) -> READER (measurements)
 //                   BEAM is heard directly (x left, y right).
 //                   READER drives CHORD (3 pitched voices, harmony-constrained) and SCORE (24 bands).
 // Visual time runs on a fixed 60 Hz step so the loop behaves the same at any frame rate.
@@ -195,6 +200,8 @@
 
 const RATIOS = [[1,2],[2,3],[3,4],[1,1],[5,4],[4,3],[3,2],[5,3],[2,1],[5,2],[3,1],[4,1]];
 const P = {
+  // program : which engine turns the signal into light, and how
+  engine: 0, detail: 0.5, energy: 0.5, inject: 1,
   // beam
   ratio: 1.5, drift: 0.12, fold: 0, size: 0.6, pitch: 110, source: 0,
   // loop
@@ -208,7 +215,8 @@ const P = {
   cx: 0.5, cy: 0.5,
 };
 const S = { ...P };
-const NO_SLEW = new Set(['source', 'mirror', 'scale', 'echo', 'root']);
+const NO_SLEW = new Set(['source', 'mirror', 'scale', 'echo', 'root', 'engine']);
+const ENGINES = ['FIGURE', 'WAVES', 'RASTER', 'FLOW'];
 let hold = false, muted = false, phase = 0, playX = 0;
 const knobs = {}, segSetters = {}, segPlacers = [];
 
@@ -231,7 +239,7 @@ function program(vs, fs) {
   gl.linkProgram(p);
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
   const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
-  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); const loc = gl.getUniformLocation(p, a.name); u[a.name] = loc; if (a.name.endsWith('[0]')) u[a.name.slice(0, -3)] = loc; }
   return { p, u };
 }
 const COMMON = `
@@ -249,6 +257,78 @@ void main(){ gl_Position = vec4(aP.x*0.92/uAspect, aP.y*0.92, 0.0, 1.0); gl_Poin
 const BEAM_FS = `#version 300 es
 precision highp float; uniform float uInt; out vec4 o;
 void main(){ vec2 d = gl_PointCoord - 0.5; o = vec4(vec3(exp(-dot(d,d)*16.0)*uInt), 1.0); }`;
+
+// ---------- engines : four ways the same x/y signal becomes light ----------
+// WAVES : ripples radiate from points along the figure and interfere. Detail = wavelength, Energy = phase speed and contrast.
+const WAVES_FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes, uSrc[12]; uniform float uK, uPhase, uGain; uniform int uN;
+out vec4 o;
+void main(){
+  vec2 asp = vec2(uRes.x/uRes.y, 1.0);
+  vec2 p = (gl_FragCoord.xy / uRes * 2.0 - 1.0) * asp;
+  float s = 0.0;
+  for (int i = 0; i < 12; i++) { if (i >= uN) break; float d = length(p - uSrc[i] * asp); s += cos(d * uK - uPhase) / (1.0 + d * 1.8); }
+  s /= float(uN);
+  float v = pow(max(s, 0.0) * 2.2, 2.0) * uGain;
+  o = vec4(vec3(v), 1.0);
+}`;
+// RASTER : the two signals as a video-synth raster. x(t) is drawn row by row, y(t) column by column, and their product weaves a moire.
+const RASTER_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uSig; uniform vec2 uRes; uniform float uSpan, uLines, uSharp, uGain, uPhase;
+out vec4 o;
+void main(){
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float asp = uRes.x / uRes.y;
+  float x = texture(uSig, vec2(fract(uv.y * uSpan + uPhase), 0.5)).r;      // x signal along the rows
+  float y = texture(uSig, vec2(fract(uv.x * uSpan * asp), 0.5)).g;          // y signal along the columns
+  float px = (uv.x * 2.0 - 1.0) * asp, py = uv.y * 2.0 - 1.0;
+  float tx = exp(-pow((px - x * asp * 0.92) * uSharp, 2.0));
+  float ty = exp(-pow((py - y * 0.92) * uSharp, 2.0));
+  float weave = 0.5 + 0.5 * cos((x + y) * uLines + px * uLines * 0.35);
+  float v = (tx + ty) * 1.1 + weave * weave * weave * 0.09;
+  o = vec4(vec3(v * uGain), 1.0);
+}`;
+// FLOW : a field of particles. Each one is tied to a point of the figure by a soft spring and pushed along the loop's own brightness contours.
+const PART_UPDATE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uPos, uLoop, uSig; uniform vec2 uRes; uniform float uInit, uSeed, uSpeed, uTime, uAsp, uCurl;
+out vec4 o;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float lum(vec2 uv){ vec3 c = texture(uLoop, uv).rgb; return 1.0 - exp(-dot(c, vec3(.3,.59,.11))); }
+void main(){
+  vec2 id = floor(gl_FragCoord.xy);
+  float n = uRes.x * uRes.y, i = id.y * uRes.x + id.x;
+  // this particle's home : one sample of the signal, placed like the beam
+  vec2 sg = texture(uSig, vec2(fract(i * 0.6180339887 + uSeed), 0.5)).rg;
+  vec2 home = vec2(0.5 + 0.46 * sg.x / uAsp, 0.5 + 0.46 * sg.y);
+  vec4 st = texture(uPos, (id + 0.5) / uRes);
+  vec2 pos = st.xy, vel = st.zw;
+  if (uInit > 0.5) { pos = home + (vec2(hash(id + uSeed), hash(id.yx + uSeed * 1.7)) - 0.5) * 0.3; vel = vec2(0.0); }
+  vec2 e = vec2(2.0 / 512.0);
+  vec2 g = vec2(lum(pos + vec2(e.x, 0.)) - lum(pos - vec2(e.x, 0.)), lum(pos + vec2(0., e.y)) - lum(pos - vec2(0., e.y)));
+  vec2 curl = vec2(-g.y, g.x) * uCurl;
+  vec2 spring = (home - pos) * 0.035;
+  float a = hash(id * 0.37 + floor(uTime * 0.5)) * 6.2831853;
+  vec2 jitter = vec2(cos(a), sin(a)) * 0.00012;
+  vel = vel * 0.86 + (spring + curl + jitter) * uSpeed;
+  pos += vel;
+  if (pos.x < -0.05 || pos.x > 1.05 || pos.y < -0.05 || pos.y > 1.05 || hash(id + fract(uTime)) < 0.002) { pos = home + (vec2(hash(id + uTime), hash(id.yx - uTime)) - 0.5) * 0.08; vel = vec2(0.0); }
+  o = vec4(pos, vel);
+}`;
+const PART_VS = `#version 300 es
+uniform sampler2D uPos; uniform int uW; uniform float uPt;
+out float vSpd;
+void main(){ ivec2 id = ivec2(gl_VertexID % uW, gl_VertexID / uW); vec4 st = texelFetch(uPos, id, 0);
+  vSpd = length(st.zw); gl_Position = vec4(st.xy * 2.0 - 1.0, 0.0, 1.0); gl_PointSize = uPt; }`;
+const PART_FS = `#version 300 es
+precision highp float; uniform float uInt; in float vSpd; out vec4 o;
+void main(){ vec2 d = gl_PointCoord - 0.5; float k = exp(-dot(d,d)*14.0); o = vec4(vec3(k * uInt * (0.6 + min(vSpd * 90.0, 1.4))), 1.0); }`;
+// Field view : what an engine hands to the loop this frame (Program module, inside).
+const FIELD_FS = `#version 300 es
+precision highp float; uniform sampler2D uTex; uniform vec2 uRes; out vec4 o;
+void main(){ float v = texture(uTex, gl_FragCoord.xy / uRes).r; v = 1.0 - exp(-v * 2.0); o = vec4(vec3(v) * vec3(0.92, 0.86, 0.72), 1.0); }`;
 
 // Loop: previous frame, transformed, warped by its own brightness, decayed, tinted, plus the beam.
 const LOOP_FS = `#version 300 es
@@ -336,7 +416,9 @@ void main(){
 let prog;
 try {
   prog = { beam: program(BEAM_VS, BEAM_FS), loop: program(FULL_VS, LOOP_FS), view: program(FULL_VS, VIEW_FS),
-           col: program(FULL_VS, COLUMN_FS), stats: program(FULL_VS, STATS_FS) };
+           col: program(FULL_VS, COLUMN_FS), stats: program(FULL_VS, STATS_FS),
+           waves: program(FULL_VS, WAVES_FS), raster: program(FULL_VS, RASTER_FS), field: program(FULL_VS, FIELD_FS),
+           pupd: halfFloat ? program(FULL_VS, PART_UPDATE_FS) : null, part: halfFloat ? program(PART_VS, PART_FS) : null };
 } catch (e) { document.querySelector('.stage').outerHTML = '<pre class="err">' + e.message + '</pre>'; return; }
 
 const vaoEmpty = gl.createVertexArray();
@@ -373,8 +455,21 @@ const colPix = new Uint8Array(ROWS * 4), statPix = new Uint8Array(SW * SH * 4);
 const column = new Float32Array(ROWS), statMap = new Float32Array(SW * SH);
 const meas = { level: 0, cx: 0.5, cy: 0.5, sx: 0, sy: 0 };   // what the reader measured this step
 
+// The signal as a texture (x in R, y in G) : the RASTER and FLOW engines read it on the GPU.
+const sigTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, sigTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 4096, 1, 0, gl.RG, gl.FLOAT, null);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+const sigPix = new Float32Array(4096 * 2);
+// Particle state for FLOW : position + velocity per texel, ping-pong.
+const PW = 128, PN = PW * PW;
+let PA = null, PB = null, partInit = true;
+if (halfFloat) { PA = makeTarget(PW, PW); PB = makeTarget(PW, PW); for (const t of [PA, PB]) { gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); } }
+let fieldPhase = 0, lowPerf = false;
+
 let W = 0, H = 0, A, B, BEAM;
-const PR = Math.min(window.devicePixelRatio || 1, 1.5);
+let PR = Math.min(window.devicePixelRatio || 1, 1.5), slowFrames = 0;
 function resize() {
   const r = canvas.getBoundingClientRect();
   const w = Math.max(320, Math.round(r.width * PR)), h = Math.max(180, Math.round(r.height * PR));
@@ -574,6 +669,7 @@ function updateAudio() {
   }
   for (let i = 0; i < ROWS; i++) { const a = clamp01((column[i] - 0.04) * 2.2); au.bank[i].a.gain.setTargetAtTime(a * a * 0.9, now, 0.012); }
   updateChord(now);
+  input.analyse();
   au.toneF.frequency.setTargetAtTime(S.tone, now, 0.05);
   au.master.gain.setTargetAtTime(muted ? 0 : S.master, now, T);
   // meter on the final output
@@ -587,14 +683,14 @@ function updateAudio() {
 
 // ---------- fixed-step visual loop ----------
 const STEP = 1 / 60;
-let acc = 0, last = performance.now(), fc = 0, fpsT = last, stepsThisFrame = 0;
+let acc = 0, last = performance.now(), fc = 0, fpsT = last, stepsThisFrame = 0, renderMs = 0;
 const perfEl = document.getElementById('perf');
 const views = [];
 const beamColor = [1, 1, 1];
 
 function stepLoop() {
-  const k = 1 - Math.exp(-STEP / 0.09);
-  for (const key in P) S[key] = NO_SLEW.has(key) ? P[key] : S[key] + (P[key] - S[key]) * k;
+  const k = 1 - Math.exp(-STEP / 0.09), ms = mod.routes.length ? mod.collect() : null;
+  for (const key in P) { const target = P[key] + (ms && ms[key] ? ms[key] : 0); S[key] = NO_SLEW.has(key) ? P[key] : S[key] + (target - S[key]) * k; }
   phase += S.drift * STEP * 6.2831853;
   playX = (playX + S.sweep * STEP) % 1;
   const bc = hsvJS(((S.hue % 1) + 1) % 1, 0.72, 1); beamColor[0] = bc[0]; beamColor[1] = bc[1]; beamColor[2] = bc[2];
@@ -643,7 +739,69 @@ function readLoop() {
   meas.level += (lvl - meas.level) * 0.25;
 }
 
+// The engine turns this frame's signal into the field that is injected into the loop (the BEAM target).
+// Every engine goes through the same loop and reader afterwards, so Loop, Harmony, Voices and Out act on all of them.
+function drawField(dt) {
+  const engine = (P.engine === 3 && !halfFloat) ? 0 : P.engine;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, BEAM.fb);
+  gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  const gain = S.inject;
+  if (engine === 1 || engine === 2 || engine === 3) {
+    for (let i = 0; i < NPTS; i++) { sigPix[2 * i] = bufX[i]; sigPix[2 * i + 1] = bufY[i]; }
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sigTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4096, 1, gl.RG, gl.FLOAT, sigPix);
+  }
+  if (engine === 0) {
+    for (let i = 0; i < NPTS; i++) { pts[2 * i] = bufX[i]; pts[2 * i + 1] = bufY[i]; }
+    gl.useProgram(prog.beam.p);
+    gl.bindVertexArray(vaoBeam);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pts);
+    gl.uniform1f(prog.beam.u.uAspect, W / H); gl.uniform1f(prog.beam.u.uPt, (1.4 + 3.2 * S.detail) * PR); gl.uniform1f(prog.beam.u.uInt, (0.12 + 0.3 * S.energy) * gain);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.drawArrays(gl.POINTS, 0, NPTS);
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(vaoEmpty);
+  } else if (engine === 1) {
+    const n = lowPerf ? 7 : 12, src = new Float32Array(24), asp = W / H;
+    for (let i = 0; i < n; i++) { const k = Math.floor(i / n * NPTS); src[2 * i] = bufX[k] * 0.92 / asp; src[2 * i + 1] = bufY[k] * 0.92; }
+    fieldPhase += (0.4 + 7 * S.energy * S.energy) * dt * 6.2831853 * 0.5;
+    const u = prog.waves.u; gl.useProgram(prog.waves.p);
+    gl.uniform2f(u.uRes, W, H); gl.uniform2fv(u.uSrc, src); gl.uniform1i(u.uN, n);
+    gl.uniform1f(u.uK, 10 + 70 * S.detail); gl.uniform1f(u.uPhase, fieldPhase); gl.uniform1f(u.uGain, (0.2 + 0.6 * S.energy) * gain);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else if (engine === 2) {
+    fieldPhase += (S.energy * S.energy * 0.6) * dt;
+    const u = prog.raster.u; gl.useProgram(prog.raster.p);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sigTex); gl.uniform1i(u.uSig, 2);
+    gl.uniform2f(u.uRes, W, H); gl.uniform1f(u.uSpan, 0.35 + 1.6 * S.detail); gl.uniform1f(u.uLines, 3 + 40 * S.detail);
+    gl.uniform1f(u.uSharp, 6 + 30 * S.energy); gl.uniform1f(u.uGain, (0.35 + 0.5 * S.energy) * gain); gl.uniform1f(u.uPhase, fieldPhase);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else {
+    // update particles
+    gl.bindFramebuffer(gl.FRAMEBUFFER, PB.fb); gl.viewport(0, 0, PW, PW);
+    const u = prog.pupd.u; gl.useProgram(prog.pupd.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, PA.tex); gl.uniform1i(u.uPos, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, A.tex); gl.uniform1i(u.uLoop, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, sigTex); gl.uniform1i(u.uSig, 2);
+    fieldPhase += (0.01 + 0.06 * S.energy) * dt;   // homes slide along the figure, so the swarm travels it
+    gl.uniform2f(u.uRes, PW, PW); gl.uniform1f(u.uInit, partInit ? 1 : 0); gl.uniform1f(u.uSeed, fieldPhase);
+    gl.uniform1f(u.uSpeed, 0.35 + 2.2 * S.energy); gl.uniform1f(u.uTime, performance.now() / 1000); gl.uniform1f(u.uAsp, W / H); gl.uniform1f(u.uCurl, 0.01 + 0.05 * S.detail);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    [PA, PB] = [PB, PA]; partInit = false;
+    // draw them
+    gl.bindFramebuffer(gl.FRAMEBUFFER, BEAM.fb); gl.viewport(0, 0, W, H);
+    const pu = prog.part.u; gl.useProgram(prog.part.p);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, PA.tex); gl.uniform1i(pu.uPos, 0);
+    gl.uniform1i(pu.uW, PW); gl.uniform1f(pu.uPt, (1.6 + 2.0 * S.detail) * PR); gl.uniform1f(pu.uInt, (0.25 + 0.4 * S.energy) * gain);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.drawArrays(gl.POINTS, 0, lowPerf ? PN >> 1 : PN);
+    gl.disable(gl.BLEND);
+  }
+}
+
 function render(now) {
+  const tR = performance.now();
   const dt = Math.min(0.25, (now - last) / 1000); last = now;
   acc += dt; stepsThisFrame = 0;
 
@@ -656,18 +814,7 @@ function render(now) {
       else { bufX[i] = foldJS(sampleShape(shapeX, S.ratio * s + phase / 6.2831853), S.fold) * S.size; bufY[i] = foldJS(sampleShape(shapeY, s), S.fold) * S.size; }
     }
   }
-  for (let i = 0; i < NPTS; i++) { pts[2 * i] = bufX[i]; pts[2 * i + 1] = bufY[i]; }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, BEAM.fb);
-  gl.viewport(0, 0, W, H);
-  gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.useProgram(prog.beam.p);
-  gl.bindVertexArray(vaoBeam);
-  gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pts);
-  gl.uniform1f(prog.beam.u.uAspect, W / H); gl.uniform1f(prog.beam.u.uPt, 2.6 * PR); gl.uniform1f(prog.beam.u.uInt, 0.28);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
-  gl.drawArrays(gl.POINTS, 0, NPTS);
-  gl.disable(gl.BLEND);
-  gl.bindVertexArray(vaoEmpty);
+  drawField(dt);
 
   // 2. the loop advances in fixed 60 Hz steps, at most 4 per frame
   while (acc >= STEP && stepsThisFrame < 4) { stepLoop(); acc -= STEP; stepsThisFrame++; }
@@ -690,6 +837,13 @@ function render(now) {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       v.ctx.drawImage(canvas, 0, H - th, tw, th, 0, 0, tw, th);
+    } else if (v.kind === 'field') {
+      const tw = v.canvas.width, th = v.canvas.height;
+      gl.viewport(0, 0, tw, th); gl.useProgram(prog.field.p); gl.uniform1i(prog.field.u.uTex, 0); gl.uniform2f(prog.field.u.uRes, tw, th);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, BEAM.tex);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      v.ctx.drawImage(canvas, 0, H - th, tw, th, 0, 0, tw, th);
+      gl.useProgram(prog.view.p);
     } else v.draw();
   }
   gl.viewport(0, 0, W, H); gl.uniform2f(vu.uRes, W, H); gl.uniform1i(vu.uMode, 0);
@@ -697,9 +851,14 @@ function render(now) {
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.tex);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-  fc++;
+  fc++; renderMs += performance.now() - tR;
   if (now - fpsT > 500) {
     const fps = Math.round(fc * 1000 / (now - fpsT));
+    // lower-performance devices : after three slow half-seconds, drop the render scale and thin the heavier engines
+    // (slow frames that are also expensive frames ; an occluded or throttled tab has slow but cheap frames and is left alone)
+    const avgMs = renderMs / Math.max(1, fc); renderMs = 0;
+    slowFrames = (fps < 40 && avgMs > 12) ? slowFrames + 1 : 0;
+    if (slowFrames >= 3 && !lowPerf) { lowPerf = true; PR = 1; W = H = 0; resize(); }
     perfEl.innerHTML = `<span>${fps} fps</span>` +
       (ctx ? `<span>audio ${Math.round((ctx.outputLatency || ctx.baseLatency || 0) * 1000)} ms</span><span>peak ${meter.hold > 0.0005 ? (20 * Math.log10(meter.hold)).toFixed(1) : '-inf'} dBFS</span>` : '') +
       `<span>level ${meas.level.toFixed(3)}</span><span>chord ${chord.names.join(' ')}</span>`;
@@ -789,6 +948,16 @@ const f2 = (v) => v.toFixed(2), f3 = (v) => v.toFixed(3);
 let armDraw = false;
 const MODULES = [
   {
+    name: 'Program', role: 'which engine turns the signal into light · all of them feed the same loop',
+    front: [
+      { seg: ['Engine', 'engine', ENGINES.map((n, i) => [n, i]), (v) => { if (v === 3) partInit = true; }] },
+      { key: 'detail', label: 'Detail', curve: lin(0, 1), def: 0.5, fmt: f2 },
+      { key: 'energy', label: 'Energy', curve: lin(0, 1), def: 0.5, fmt: f2 },
+      { key: 'inject', label: 'Inject', curve: lin(0.1, 2), detents: [1], def: 1, fmt: f2 },
+    ],
+    back: { view: 'field', note: 'What the engine hands to the loop this frame. FIGURE draws the signal as points, WAVES radiates ripples from it, RASTER weaves it as scanlines, FLOW sends particles chasing it along the loop\'s contours.', controls: [] },
+  },
+  {
     name: 'Beam', role: 'two signals draw the figure · x plays left, y plays right',
     front: [
       { key: 'ratio', label: 'Ratio', curve: logr(0.5, 4), detents: RATIOS.map(([a, b]) => a / b), def: 1.5, fmt: ratioLabel, snap: 0.018 },
@@ -849,6 +1018,88 @@ const MODULES = [
     back: { view: 'meter', note: 'Output level over the last few seconds, after the soft limiter and before Level. The line is 0 dBFS; the limiter keeps peaks under it.', controls: [] },
   },
 ];
+
+
+// ---------- programs (presets) : starting configurations, every knob stays live ----------
+const PRESETS = [
+  { id: 'lissajous', name: 'Lissajous', p: { engine: 0, detail: 0.5, energy: 0.5, inject: 1, source: 0, ratio: 1.5, drift: 0.12, fold: 0, size: 0.6, pitch: 110,
+      persist: 0.955, zoom: 1.012, rotate: 0.006, grow: 0, blur: 0.15, hue: 0.08, shift: 0.004, mirror: 0,
+      root: 48, scale: 0, cons: 1, glide: 0.12, vBeam: 0.6, vChord: 0.5, vScore: 0, sweep: 0.25, tone: 12000, echo: 1 } },
+  { id: 'caustic', name: 'Caustic', p: { engine: 1, detail: 0.5, energy: 0.55, inject: 0.5, source: 0, ratio: 4 / 3, drift: 0.2, fold: 0, size: 0.8, pitch: 110,
+      persist: 0.9, zoom: 1.0, rotate: 0, grow: 0.8, blur: 0.1, hue: 0.5, shift: 0.002, mirror: 0,
+      root: 50, scale: 3, cons: 1, glide: 0.3, vBeam: 0.25, vChord: 0.45, vScore: 0.5, sweep: 0.35, tone: 6000, echo: 1 } },
+  { id: 'raster', name: 'Raster', p: { engine: 2, detail: 0.22, energy: 0.6, inject: 0.8, source: 0, ratio: 1, drift: 0.25, fold: 0.2, size: 0.8, pitch: 110,
+      persist: 0.92, zoom: 1.0, rotate: 0, grow: 0, blur: 0.08, hue: 0.95, shift: 0, mirror: 0,
+      root: 45, scale: 2, cons: 0.5, glide: 0.02, vBeam: 0.7, vChord: 0.3, vScore: 0, sweep: 0.6, tone: 9000, echo: 0 } },
+  { id: 'murmuration', name: 'Murmuration', p: { engine: 3, detail: 0.5, energy: 0.5, inject: 1, source: 0, ratio: 2, drift: 0.08, fold: 0, size: 0.7, pitch: 110,
+      persist: 0.95, zoom: 1.004, rotate: 0.003, grow: -0.6, blur: 0.2, hue: 0.62, shift: 0.003, mirror: 0,
+      root: 43, scale: 1, cons: 1, glide: 0.6, vBeam: 0.2, vChord: 0.6, vScore: 0.15, sweep: 0.15, tone: 5000, echo: 1 } },
+  { id: 'bloom', name: 'Bloom', p: { engine: 0, detail: 0.3, energy: 0.5, inject: 0.9, source: 0, ratio: 1.25, drift: 0.3, fold: 0.15, size: 0.5, pitch: 110,
+      persist: 0.95, zoom: 1.025, rotate: 0.02, grow: 0, blur: 0.05, hue: 0.1, shift: 0.01, mirror: 0,
+      root: 48, scale: 4, cons: 0.7, glide: 0.08, vBeam: 0.5, vChord: 0.35, vScore: 0, sweep: 0.25, tone: 10000, echo: 1 } },
+  { id: 'signature', name: 'Signature', p: { engine: 0, detail: 0.45, energy: 0.5, inject: 1, source: 1, ratio: 1, drift: 0.05, fold: 0, size: 0.75, pitch: 110,
+      persist: 0.96, zoom: 1.01, rotate: -0.004, grow: 0, blur: 0.2, hue: 0.02, shift: 0.001, mirror: 0,
+      root: 53, scale: 0, cons: 1, glide: 0.2, vBeam: 0.4, vChord: 0.5, vScore: 0.25, sweep: 0.2, tone: 8000, echo: 1 } },
+];
+const REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let activePreset = -1;
+function applyPreset(i, user) {
+  const pr = PRESETS[i]; if (!pr) return;
+  for (const [k, v0] of Object.entries(pr.p)) {
+    let v = v0;
+    if (REDUCED && (k === 'rotate' || k === 'shift' || k === 'drift')) v *= 0.4;
+    if (knobs[k]) knobs[k](v); else if (segSetters[k]) segSetters[k](v, false); else P[k] = v;
+  }
+  if (pr.p.engine === 3) partInit = true;
+  setSource(P.source);
+  P.cx = 0.5; P.cy = 0.5; chord.rootDeg = null;
+  clearLoop();
+  activePreset = i;
+  document.querySelectorAll('#programs .btn').forEach((b, j) => b.setAttribute('aria-pressed', j === i));
+  if (user && history.replaceState) history.replaceState(null, '', '#' + pr.id);
+}
+
+// ---------- modulation bus : the extension point for audio-reactive control ----------
+// Sources publish normalised measurements. Routes add (value - offset) * depth to a parameter before slew, so a route
+// behaves exactly like a hand on the knob. The loop reader is the first source; an audio input is the second.
+const inputMeas = { level: 0, slow: 0, transient: 0, centroid: 0, bands: new Float32Array(8) };
+const mod = {
+  sources: {
+    reader: () => ({ level: meas.level, cx: meas.cx, cy: meas.cy, width: meas.sx, height: meas.sy }),
+    audio: () => inputMeas,
+  },
+  routes: [],   // e.g. { src: 'audio', field: 'level', key: 'size', depth: 0.4, offset: 0 }
+  sum: {},
+  collect() { const o = this.sum; for (const k in o) o[k] = 0; for (const r of this.routes) { const src = this.sources[r.src]; if (!src) continue; const v = src()[r.field]; if (typeof v === 'number') o[r.key] = (o[r.key] || 0) + (v - (r.offset || 0)) * r.depth; } return o; },
+};
+// Audio input : attach an <audio>/<video> element, a MediaStream or an AudioNode. It is analysed (level, transient, centroid, 8 bands)
+// and, by default, heard through the output chain. No controls are bound to it yet; the next pass adds the routing surface.
+const input = {
+  node: null, analyser: null, monitor: null, buf: null, freq: null, src: null,
+  attach(source, { listen = true } = {}) {
+    startAudio(); this.detach();
+    if (source instanceof HTMLMediaElement) this.node = ctx.createMediaElementSource(source);
+    else if (window.MediaStream && source instanceof MediaStream) this.node = ctx.createMediaStreamSource(source);
+    else this.node = source;
+    this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 2048; this.analyser.smoothingTimeConstant = 0.6;
+    this.buf = new Float32Array(2048); this.freq = new Float32Array(1024);
+    this.monitor = ctx.createGain(); this.monitor.gain.value = listen ? 1 : 0;
+    this.node.connect(this.analyser); this.node.connect(this.monitor); this.monitor.connect(au.bus);
+    this.src = source; return this;
+  },
+  detach() { if (this.node) { try { this.node.disconnect(); this.monitor.disconnect(); } catch (_) {} } this.node = this.analyser = this.monitor = this.src = null; },
+  analyse() {
+    if (!this.analyser) return;
+    this.analyser.getFloatTimeDomainData(this.buf); this.analyser.getFloatFrequencyData(this.freq);
+    let sq = 0; for (let i = 0; i < this.buf.length; i++) sq += this.buf[i] * this.buf[i];
+    const rms = Math.sqrt(sq / this.buf.length);
+    const m = inputMeas; m.level += (rms - m.level) * 0.5; m.slow += (rms - m.slow) * 0.03; m.transient = Math.max(0, m.level - m.slow * 1.2);
+    let num = 0, den = 0; const nyq = ctx.sampleRate / 2, nb = this.freq.length;
+    for (let i = 1; i < nb; i++) { const a = Math.pow(10, this.freq[i] / 20); num += a * i; den += a; }
+    m.centroid = den > 0 ? (num / den) / nb : 0;
+    for (let b = 0; b < 8; b++) { const lo = Math.floor(Math.pow(2, b) * 2), hi = Math.min(nb, Math.floor(Math.pow(2, b + 1) * 2)); let acc = 0; for (let i = lo; i < hi; i++) acc += Math.pow(10, this.freq[i] / 20); m.bands[b] = acc / Math.max(1, hi - lo); }
+  },
+};
 
 const rack = document.getElementById('rack');
 const stage = document.getElementById('stage'), banner = document.getElementById('banner'), dline = document.getElementById('drawline');
@@ -933,6 +1184,17 @@ for (const m of MODULES) {
   rack.appendChild(mod);
 }
 
+// programs strip
+const programsEl = document.getElementById('programs');
+PRESETS.forEach((pr, i) => {
+  const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = pr.name; b.setAttribute('aria-pressed', 'false');
+  b.title = pr.name + ' (' + (i + 1) + ')'; b.addEventListener('click', () => applyPreset(i, true)); programsEl.appendChild(b);
+});
+{
+  const fromHash = PRESETS.findIndex((pr) => '#' + pr.id === location.hash);
+  applyPreset(fromHash >= 0 ? fromHash : 1, false);
+}
+
 // ---------- stage: centre drag, or draw a waveform ----------
 let drag = null, stroke = [];
 const rel = (e) => { const r = stage.getBoundingClientRect(); return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]; };
@@ -988,6 +1250,7 @@ window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea/i.test(e.target.tagName)) return;
   const k = e.key.toLowerCase();
   if (k === 'h') toggleHold(); else if (k === 'c') clearLoop(); else if (k === 'm') toggleMute(); else if (k === 'r') recBtn.click();
+  else if (k >= '1' && k <= '9' && PRESETS[+k - 1]) applyPreset(+k - 1, true);
 });
 
 // ---------- record 8 s ----------
@@ -1040,7 +1303,7 @@ recBtn.addEventListener('click', () => {
   const iv = setInterval(() => { left--; recBtn.textContent = 'Rec ' + left; if (left <= 0) { clearInterval(iv); r1.stop(); r2.stop(); } }, 1000);
 });
 
-window.__sc = { P, S, meas, column, chord, meter, get au() { return au; }, get ctx() { return ctx; }, startAudio, clearLoop,
+window.__sc = { P, S, meas, column, chord, meter, mod, input, inputMeas, PRESETS, applyPreset, get activePreset() { return activePreset; }, get lowPerf() { return lowPerf; }, get au() { return au; }, get ctx() { return ctx; }, startAudio, clearLoop,
   step(n) { paused = true; let t = last; for (let i = 0; i < n; i++) { t += 1000 / 60; render(t); } }, run() { paused = false; last = performance.now(); acc = 0; } };
 requestAnimationFrame(frame);
 const placeSegs = () => segPlacers.forEach((f) => f());
