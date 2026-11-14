@@ -534,8 +534,11 @@ function foldCurve(f) { const n = 2048, c = new Float32Array(n); for (let i = 0;
 function softClipCurve() { const n = 4096, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 4 - 2; c[i] = Math.tanh(x * 1.2) / Math.tanh(2.4) * 0.98; } return c; }
 
 function startAudio() {
-  if (ctx) return;
+  if (ctx) { if (ctx.state !== 'running') ctx.resume(); return; }
+  // iOS Safari: play through the silent switch like any other instrument app.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  if (ctx.state !== 'running') ctx.resume();
   const g = (v = 1) => { const n = ctx.createGain(); n.gain.value = v; return n; };
   const t0 = ctx.currentTime + 0.05;
 
@@ -1439,6 +1442,8 @@ const endDrag = (e) => {
 stage.addEventListener('pointerup', endDrag); stage.addEventListener('pointercancel', endDrag);
 stage.addEventListener('dblclick', () => { if (!armDraw) { P.cx = 0.5; P.cy = 0.5; } });
 document.getElementById('start').addEventListener('click', (e) => { e.stopPropagation(); startAudio(); });
+// Mobile browsers suspend audio when the page is backgrounded or interrupted; the next touch brings it back.
+document.addEventListener('pointerdown', () => { if (ctx && ctx.state !== 'running') ctx.resume(); }, true);
 
 const holdBtn = document.getElementById('hold'), muteBtn = document.getElementById('mute');
 const toggleHold = () => { hold = !hold; holdBtn.setAttribute('aria-pressed', hold); };

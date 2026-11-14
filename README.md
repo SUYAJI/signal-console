@@ -2,13 +2,15 @@
 
 The hybrid successor : one browser instrument that joins the original Signal Console's tactile controls, Study 01's WebGL2 beam and feedback loop, and Study 02's visual-first audio. Everything lives in `index.html`. No dependencies at runtime.
 
+**Play it : https://suyaji.github.io/signal-console/** (desktop Chrome or Edge recommended). The picture runs as soon as the page opens ; press **Start sound** once, because browsers only allow audio after a click or tap.
+
 ## Versions
 
 - `modular-0.1` (git tag) : the modular instrument before the hardware refinement. `git checkout modular-0.1` or `git show modular-0.1:index.html > modular.html`.
 - `hardware-0.2` (git tag) : the pseudo-hardware visual system.
 - `dev-0.3` (git tag) : engines and programs.
 - `dev-0.4` (git tag) : this version, with the ambient dub groove.
-- The original Pattern Computer 01 lives in its own repo (`SUYAJI/signal-console`) and deployment, untouched.
+- `pattern-computer-01` (git tag, and the [`pattern-computer-01/`](pattern-computer-01/) folder) : the original Signal Console from August 2026, a visual pattern panel with no sound. It stays live, unchanged, at https://signal-console-seven.vercel.app/ ([`vercel.json`](vercel.json) builds it from its folder).
 
 ## Run it
 
