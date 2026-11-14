@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm ci --prefix pattern-computer-01",
+  "buildCommand": "npm run build --prefix pattern-computer-01",
+  "outputDirectory": "pattern-computer-01/dist"
+}
