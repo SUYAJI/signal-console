@@ -1,4 +1,6 @@
-# Signal Console dev 0.4
+# Signal Console
+
+Current version: dev 0.4.
 
 The hybrid successor : one browser instrument that joins the original Signal Console's tactile controls, Study 01's WebGL2 beam and feedback loop, and Study 02's visual-first audio. Everything lives in `index.html`. No dependencies at runtime.
 
@@ -81,9 +83,9 @@ An optional ambient dub accompaniment, off until you switch it on (Groove module
 ## Modes
 
 - **Instrument** : synthesis, optional groove, interactive visuals.
-- **Music reactive** (next pass) : `input.attach()` a supplied recording. Attaching switches the mode to reactive and turns the groove off; detaching restores it if it was on.
+- **Music reactive** (planned) : `input.attach()` a supplied recording. Attaching switches the mode to reactive and turns the groove off; detaching restores it if it was on.
 
-## Extension point for audio input (next pass)
+## Planned: audio input
 
 - `input.attach(mediaElementOrStream)` analyses an external source (level, transient, spectral centroid, 8 bands) into `inputMeas` and routes it through the output chain.
 - `mod.routes` adds `(source value - offset) * depth` to any parameter before slew, so a route behaves like a hand on a knob. Sources : `reader` (the loop measurements) and `audio` (the input).
