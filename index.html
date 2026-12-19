@@ -1459,17 +1459,11 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------- record 8 s ----------
-let take = null, saver = null;
-(async () => { try { if (window.claude && window.claude.use) saver = await window.claude.use('downloads'); } catch (_) {} })();
-async function offer(blob, name) {
+let take = null;
+function offer(blob, name) {
   const note = document.getElementById('dlnote');
-  if (saver) {
-    try { await saver.save({ filename: name, data: blob }); note.textContent = 'Saved ' + name; }
-    catch (e) { note.textContent = e && e.code === 'declined' ? 'Save cancelled.' : 'Saving is not available here (' + ((e && e.code) || 'error') + ').'; }
-  } else {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    note.textContent = 'Saved to your downloads folder.';
-  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  note.textContent = 'Saved to your downloads folder.';
 }
 document.getElementById('dlav').addEventListener('click', () => take && offer(take.bv, take.vName));
 document.getElementById('dla').addEventListener('click', () => take && offer(take.ba, take.aName));
