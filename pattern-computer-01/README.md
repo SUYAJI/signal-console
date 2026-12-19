@@ -1,62 +1,25 @@
+# Pattern Computer 01
 
-# Signal Console
+The first version of Signal Console: a control panel for generative patterns, with no sound. You pick a pattern engine, a source, a hardware style, and a color theme, then turn the knobs to change density, phase, decay, and frequency.
 
-Signal Console is a browser-based control panel for exploring procedural patterns, sources, parameters, hardware modes, and chromatic themes.
+[Live demo](https://signal-console-seven.vercel.app/)
 
-[LIVE DEMO](https://signal-console-seven.vercel.app/)
-## Overview
+- **Pattern engines** : Dot Field, Node Mesh, Scanline Field, Echo Trails, and Type Distortion
+- **Sources** : Grid, Noise Field, Text Sample, and Image Input
+- **Hardware styles** : Apollo Avionics, Soviet Radar, and Digital Synth Terminal
+- **Themes** : Phosphor, Amber, Cobalt, Crimson, and Ghost, each in light or dark
 
-The console pairs tactile controls with a Canvas-rendered signal monitor. It runs entirely in the browser.
+Drag a knob up or down, or focus it and use the arrow keys (Home and End jump to the ends). Echo Trails and Type Distortion also follow the pointer over the display. Image Input starts with the bundled sample image, and remote images need CORS enabled to draw on the canvas.
 
-### Systems
+`src/app/App.tsx` holds the app state, `src/app/model.ts` defines the engines, sources, and parameters, and `SignalViewport` runs the canvas drawing loop.
 
-- **Pattern engines:** Dot Field, Node Mesh, Scanline Field, Echo Trails, and Type Distortion.
-- **Signal sources:** Grid, Noise Field, Text Sample, and Image Input.
-- **Hardware modes:** Apollo Avionics, Soviet Radar, and Digital Synth Terminal.
-- **Parameters:** Density, phase, decay, and frequency.
-- **Themes:** Phosphor, Amber, Cobalt, Crimson, and Ghost in light or dark chromatic modes.
+## Running it
 
-## Interaction
-
-Select an engine, source, hardware mode, or theme with the console controls. Drag a knob vertically to adjust a parameter, or focus it and use the arrow keys; Home and End set its minimum and maximum values. Echo Trails and Type Distortion also react to pointer movement in the signal monitor.
-
-Image Input starts with the bundled `/signal-sample.svg`. Remote image URLs must allow CORS for browsers to render them onto the Canvas.
-
-## Technology
-
-- React 18 and TypeScript
-- Vite and Tailwind CSS utilities
-- Canvas 2D rendering
-- Vitest unit coverage and Playwright Chromium end-to-end coverage
-
-## Accessibility and responsive behavior
-
-Controls use native buttons, radio semantics, pressed state, labelled sliders, keyboard parameter controls, visible focus states, and touch-friendly pointer handling. The layout reflows from a three-panel console to compact stacked views. The renderer respects reduced-motion preferences and pauses while the document is hidden.
-
-## Local development
-
-```bash
+```sh
 npm install
 npm run dev
 ```
 
-## Verification
+`npm run check` runs the type check, unit tests, and build. `npm run test:e2e` runs the browser tests.
 
-```bash
-npm run check
-npm run test:e2e
-npm audit
-```
-
-`check` runs TypeScript validation, unit tests, and the production build. `test:e2e` launches the local app and exercises Chromium.
-
-## Project documentation
-
-- [Architecture](docs/architecture.md)
-- [Testing](docs/testing.md)
-- [Attributions](ATTRIBUTIONS.md)
-
-## Provenance
-
-Signal Console began as a Figma Make prototype. The export was converted into this React/TypeScript/Vite repository, with generated scaffold and unused dependencies removed. Later work covered interaction behavior, responsive layout, accessibility, and Canvas lifecycle handling. [ATTRIBUTIONS.md](ATTRIBUTIONS.md) records the retained attribution.
-  
+Built with React, TypeScript, Vite, Tailwind CSS, and the Canvas 2D API.

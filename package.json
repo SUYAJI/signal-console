@@ -1,8 +1,8 @@
 {
-  "name": "signal-console-dev",
+  "name": "signal-console",
   "private": true,
-  "version": "0.1.0",
-  "description": "Signal Console dev : the hybrid successor. One signal, seen and heard.",
+  "version": "0.4.0",
+  "description": "A browser synthesizer where the sound draws a picture and the picture feeds back into the sound.",
   "type": "module",
   "scripts": {
     "dev": "vite --open",

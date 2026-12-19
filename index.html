@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Signal Console · dev 0.4</title>
+<title>Signal Console</title>
 <style>
   :root {
-    /* graphite chassis, bone markings, one warm signal colour */
+    /* graphite chassis, bone markings, one warm signal color */
     --bg: #0b0b0a; --body: #141412; --body-2: #0f0f0e;
     --panel: #1a1a17; --panel-hi: #23231f; --panel-lo: #121210; --well: #0e0e0d;
     --line: #2a2925; --line-hi: rgba(255,255,255,.055); --line-lo: rgba(0,0,0,.6);
@@ -151,7 +151,7 @@
 </defs></svg>
 <div class="wrap">
   <header>
-    <h1>Signal Console <span>· dev 0.4 · one signal, seen and heard</span></h1>
+    <h1>Signal Console <span>· audiovisual synthesizer</span></h1>
     <div class="transport">
       <button class="btn" id="hold" aria-pressed="false" title="Stop drawing the beam into the loop (H)">Hold beam</button>
       <button class="btn plain" id="clear" title="Empty the loop (C)">Clear</button>
@@ -167,7 +167,7 @@
     <button class="start" id="start">Start sound</button>
   </div></div>
   <div class="readout">
-    <span><b>Drag</b> on the output moves the loop's centre · <b>double-click</b> recentres · knobs : drag, wheel, arrows · <b>H</b> hold · <b>C</b> clear · <b>M</b> mute · <b>G</b> groove · <b>R</b> record · <b>1–6</b> programs</span>
+    <span><b>Drag</b> on the output moves the loop's center · <b>double-click</b> recenters · knobs : drag, wheel, arrows · <b>H</b> hold · <b>C</b> clear · <b>M</b> mute · <b>G</b> groove · <b>R</b> record · <b>1–6</b> programs</span>
     <span id="perf"></span>
   </div>
 
@@ -191,7 +191,7 @@
 'use strict';
 
 // =====================================================================
-// Signal Console dev 0.4 : ambient dub groove over the 0.3 engines and programs
+// Signal Console
 // One signal path:  BEAM (x,y audio-rate) -> ENGINE (figure / waves / raster / flow) -> LOOP (feedback image) -> READER (measurements)
 //                   BEAM is heard directly (x left, y right).
 //                   READER drives CHORD (3 pitched voices, harmony-constrained) and SCORE (24 bands).
@@ -252,7 +252,7 @@ vec3 hueRot(vec3 c, float a){ const vec3 k = vec3(0.57735027); float ca = cos(a)
 const FULL_VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position = vec4(p*2.0-1.0, 0.0, 1.0); }`;
 
-// Beam: every vertex is one audio sample pair. What you see is literally what plays.
+// Beam: every vertex is one audio sample pair, so the picture is drawn from the same samples you hear.
 const BEAM_VS = `#version 300 es
 in vec2 aP; uniform float uAspect, uPt;
 void main(){ gl_Position = vec4(aP.x*0.92/uAspect, aP.y*0.92, 0.0, 1.0); gl_PointSize = uPt; }`;
@@ -675,7 +675,7 @@ function updateAudio() {
   for (let i = 0; i < ROWS; i++) { const a = clamp01((column[i] - 0.04) * 2.2); au.bank[i].a.gain.setTargetAtTime(a * a * 0.9, now, 0.012); }
   updateChord(now);
   groove.update(now);
-  input.analyse();
+  input.analyze();
   au.toneF.frequency.setTargetAtTime(S.tone, now, 0.05);
   au.master.gain.setTargetAtTime(muted ? 0 : S.master, now, T);
   // meter on the final output
@@ -688,7 +688,7 @@ function updateAudio() {
 }
 
 // ---------- groove : ambient dub accompaniment ----------
-// A sparse half-time pattern, synthesised per hit and scheduled on the audio clock with a short lookahead, never on frames.
+// A sparse half-time pattern, synthesized per hit and scheduled on the audio clock with a short lookahead, never on frames.
 // It feeds the same bus as the voices, so Tone, the limiter, Level and the recorder all include it.
 // Kick and sub are tuned to the harmony : the kick sits on the Root, the sub follows the chord root the image is choosing.
 const groove = {
@@ -1237,7 +1237,7 @@ function applyPreset(i, user) {
 }
 
 // ---------- modulation bus : the extension point for audio-reactive control ----------
-// Sources publish normalised measurements. Routes add (value - offset) * depth to a parameter before slew, so a route
+// Sources publish normalized measurements. Routes add (value - offset) * depth to a parameter before slew, so a route
 // behaves exactly like a hand on the knob. The loop reader is the first source; an audio input is the second.
 const inputMeas = { level: 0, slow: 0, transient: 0, centroid: 0, bands: new Float32Array(8) };
 const mod = {
@@ -1250,8 +1250,8 @@ const mod = {
   sum: {},
   collect() { const o = this.sum; for (const k in o) o[k] = 0; for (const r of this.routes) { const src = this.sources[r.src]; if (!src) continue; const v = src()[r.field]; if (typeof v === 'number') o[r.key] = (o[r.key] || 0) + (v - (r.offset || 0)) * r.depth; } return o; },
 };
-// Audio input : attach an <audio>/<video> element, a MediaStream or an AudioNode. It is analysed (level, transient, centroid, 8 bands)
-// and, by default, heard through the output chain. No controls are bound to it yet; the next pass adds the routing surface.
+// Audio input : attach an <audio>/<video> element, a MediaStream or an AudioNode. It is analyzed (level, transient, centroid, 8 bands)
+// and, by default, heard through the output chain. Nothing in the interface uses it yet.
 const input = {
   node: null, analyser: null, monitor: null, buf: null, freq: null, src: null,
   // Two modes : 'instrument' (synthesis, optional groove) and 'reactive' (a supplied recording drives the visuals).
@@ -1275,7 +1275,7 @@ const input = {
     const was = this.node; this.node = this.analyser = this.monitor = this.src = null;
     if (was) { this.mode = 'instrument'; if (groove.resumeAfter) { groove.resumeAfter = false; segSetters.gOn(1, true); } }
   },
-  analyse() {
+  analyze() {
     if (!this.analyser) return;
     this.analyser.getFloatTimeDomainData(this.buf); this.analyser.getFloatFrequencyData(this.freq);
     let sq = 0; for (let i = 0; i < this.buf.length; i++) sq += this.buf[i] * this.buf[i];
@@ -1397,7 +1397,7 @@ PRESETS.forEach((pr, i) => {
   applyPreset(fromHash >= 0 ? fromHash : 1, false);
 }
 
-// ---------- stage: centre drag, or draw a waveform ----------
+// ---------- stage: center drag, or draw a waveform ----------
 let drag = null, stroke = [];
 const rel = (e) => { const r = stage.getBoundingClientRect(); return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]; };
 stage.addEventListener('pointerdown', (e) => {
