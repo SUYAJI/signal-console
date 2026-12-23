@@ -1,4 +1,4 @@
-name: Deploy the instrument to GitHub Pages
+name: Check, build and deploy to GitHub Pages
 
 on:
   push:
@@ -19,12 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The instrument is one self-contained index.html: no build step.
-      - run: mkdir _site && cp index.html _site/
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: _site
+          path: dist
 
   deploy:
     needs: build

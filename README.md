@@ -4,19 +4,16 @@ A synthesizer that runs in the browser, where the sound draws a moving picture a
 
 [Play it](https://suyaji.github.io/signal-console/) in desktop Chrome or Edge. The picture starts right away. Press **Start sound** once, since browsers only allow audio after a click or tap.
 
-Everything is in `index.html` with no runtime dependencies. You can open the file straight from disk or run it with Vite:
-
-```sh
-npm install
-npm run dev
-```
-
 ## Playing it
 
-- Each module has knobs on the front. **↻ inside** flips a module around to show what it's doing, and **↻ face** flips it back.
-- Drag on the picture to move the center of the loop. Double-click to put it back.
+- The picture fills the screen. Drag on it to move the center of the loop, and double-click to put it back.
+- The strip under the picture has the six programs and the controls you reach for while playing. Click a group's name (Beam, Loop, Harmony and so on) to open all of its controls, with a live view of what that part is doing.
+- Knobs turn by dragging up and down, with the scroll wheel, or with the arrow keys. Hold Shift for fine steps. Double-click resets one.
 - **H** holds the beam, **C** clears the loop, **M** mutes, **G** turns the groove on and off, and **R** records 8 seconds of picture and sound.
-- Programs (the strip under the display, or keys 1 to 6) are starting points: Lissajous, Caustic, Raster, Murmuration, Bloom, and Signature. Every knob stays live after you pick one.
+- **K** turns on Keys : the row A S D F G H J K plays the scale from the Root, Z and X change octave, and a MIDI keyboard works too if the browser supports it. Esc leaves Keys.
+- **Reader** shows the line where the score voice is reading the picture. It's off by default.
+- **Copy patch link** puts a link on the clipboard that opens the instrument with every control where you left it.
+- Programs (the pads on the strip, the list under the instrument, or keys 1 to 6) are starting points : Lissajous, Caustic, Raster, Murmuration, Bloom, and Signature. Every control stays live after you pick one.
 
 ## How it works
 
@@ -36,16 +33,37 @@ BEAM (oscillators or a drawn shape, through a wavefolder) ──► picture ─�
 - **Score** : a playhead sweeps across the image and plays the column under it as 24 tuned sines.
 - **Groove** : an optional half-time dub beat at 78 to 88 BPM, with a kick tuned to the root, dub delay, and a generated room. It's scheduled on the audio clock, and while it plays the score locks to whole bars.
 
-The module design borrows from hardware synths: a graphite case, machined knobs with lit pointers, sliding switches, and LED buttons.
+## The code
+
+TypeScript, built with Vite, no runtime dependencies.
+
+```sh
+npm install
+npm run dev      # local server
+npm run check    # type-check
+npm test         # unit tests
+npm run build    # production build in dist/
+```
+
+- `src/params.ts` : every control is declared once here (range, curve, label, default, which module it belongs to). The interface, the programs, patch links and the tests all read from it.
+- `src/harmony.ts`, `src/dsp.ts`, `src/shape.ts`, `src/patch.ts` : scale and pitch math, the wavefolder, the drawn shape, and patch links. No browser needed, so these are what the unit tests cover.
+- `src/engine/` : the instrument itself. `renderer.ts` is the picture (WebGL2), `audio.ts` is the sound (Web Audio), `groove.ts` is the accompaniment, and `instrument.ts` ties them together and is the only thing the interface talks to.
+- `src/ui/` : the strip, the panels and their live views, the picture's buttons and shortcuts, the recorder, and the page.
+
+Every push to `main` is type-checked, tested and built before it goes to GitHub Pages. Add `?debug` to the address to get the instrument as `window.__sc` in the console, and `?embed` to show only the instrument, for putting it inside another page.
+
+Fonts are Newsreader, Hanken Grotesk and Martian Mono, all under the SIL Open Font License.
 
 ## Versions
 
-Earlier versions are tagged in this repository:
+Earlier versions are tagged in this repository :
 
 - `pattern-computer-01` : the first Signal Console, a pattern panel without sound. It's in [`pattern-computer-01/`](pattern-computer-01/) and still live at [signal-console-seven.vercel.app](https://signal-console-seven.vercel.app/).
 - `modular-0.1` : the first version of the instrument
 - `hardware-0.2` : the hardware-style design
 - `dev-0.3` : engines and programs
-- `dev-0.4` : the groove (current)
+- `dev-0.4` : the groove. Still playable at [suyaji.github.io/signal-console/0.4/](https://suyaji.github.io/signal-console/0.4/), and its single file is kept in [`public/0.4/`](public/0.4/).
+
+The current version is 0.5 : the same instrument rebuilt as typed modules with tests, a new interface with the picture at full size, note input, patch links, and a page around it.
 
 Hidden or covered Chrome windows slow down animation frames, so the picture updates slowly until the window is visible again. The sound keeps going.
