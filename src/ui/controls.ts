@@ -53,7 +53,8 @@ export function buildControls(inst: Instrument, hooks: { onProgram(i: number): v
     trigger.setAttribute('aria-expanded', 'false');
     trigger.setAttribute('aria-controls', 'panel-' + m.id);
     trigger.title = 'More ' + m.name + ' controls and a live view';
-    trigger.innerHTML = `<span>${m.name}</span><i aria-hidden="true"></i>`;
+    // the count says there is more behind it, and the outline says it can be pressed
+    trigger.innerHTML = `<span>${m.name}</span><em>+${m.all.length - m.strip.length}<u> more</u></em>`;
     const gk = document.createElement('div');
     gk.className = 'gknobs';
     m.strip.forEach((k) => gk.appendChild(control(inst, m, k)));

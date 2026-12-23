@@ -7,10 +7,10 @@ A synthesizer that runs in the browser, where the sound draws a moving picture a
 ## Playing it
 
 - The picture fills the screen. Drag on it to move the center of the loop, and double-click to put it back.
-- The strip under the picture has the six programs and the controls you reach for while playing. Click a group's name (Beam, Loop, Harmony and so on) to open the rest of its controls and a live view of what that part is doing. A control is on the strip or in its panel, never both.
+- The strip under the picture has the six programs and the controls you reach for while playing. Press the +more button beside a group name (Beam, Loop, Harmony and so on) to open the rest of its controls and a live view of what that part is doing. A control is on the strip or in its panel, never both.
 - Knobs turn by dragging up and down, with the scroll wheel, or with the arrow keys. Hold Shift for fine steps. Double-click resets one.
 - **H** holds the beam, **C** clears the loop, **M** mutes, **G** turns the groove on and off, and **R** starts and stops a recording.
-- **K** turns on Keys : the row A S D F G H J K plays the scale from the Root, Z and X change octave, and a MIDI keyboard works too if the browser supports it. Esc leaves Keys.
+- **K** turns on Keys : the scale appears on the picture as buttons to tap or click, the row A S D F G H J K plays the same notes, Z and X change octave, and a MIDI keyboard works too if the browser supports it. Esc leaves Keys.
 - **Reader** shows the line where the score voice is reading the picture. It's off by default.
 - **Save sound** keeps the current settings in a list under the instrument. They stay in that browser, load back with one click, and each has a link that opens the same sound anywhere.
 - **Record** runs until you press it again (three minutes at most). It writes an MP4 of picture and sound where the browser can, WebM otherwise, and it keeps a take : every control you moved, with its timing. A take plays back inside the instrument with the knobs moving, and its link carries the whole performance.

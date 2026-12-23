@@ -53,7 +53,8 @@
       <div class="banner" id="banner" role="status"></div>
       <button class="start" id="start" type="button">Start sound</button>
       <div class="keysrow" id="keysrow" hidden>
-        <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd><kbd>G</kbd><kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><span>play the scale</span><kbd>Z</kbd><kbd>X</kbd><span>octave</span><kbd class="wide">Esc</kbd><span>leave</span>
+        <div class="notes-row" id="notekeys" role="group" aria-label="Play a note"></div>
+        <div class="oct" role="group" aria-label="Octave"><button type="button" id="octdown" title="Octave down (Z)">Oct −</button><button type="button" id="octup" title="Octave up (X)">Oct +</button><button type="button" id="keysoff" title="Leave Keys (Esc)">Done</button></div>
       </div>
       <div class="tcard" id="tcard" role="group" aria-label="The take you just recorded" hidden>
         <p id="tinfo"></p>
@@ -109,7 +110,8 @@
       <ul>
         <li><b>Drag on the picture</b> to move the center of the loop. Double‑click to recenter.</li>
         <li><b>Knobs</b> turn by dragging up and down, the scroll wheel or the arrow keys. Hold Shift for fine steps. Double‑click to reset.</li>
-        <li><b>A group's name</b> on the strip opens the rest of its controls and a live view of what it is doing.</li>
+        <li><b>The +more button</b> beside a group's name opens the rest of its controls and a live view of what it is doing.</li>
+        <li><b>Keys</b> puts the scale on the picture as buttons you can tap or click. On a keyboard the same notes are A S D F G H J K, with Z and X for the octave.</li>
         <li><b>Save sound</b> keeps the current settings in your list. <b>Record</b> runs until you press it again, then offers the video and keeps the take.</li>
         <li><kbd>1</kbd> to <kbd>6</kbd> programs · <kbd>H</kbd> hold · <kbd>C</kbd> clear · <kbd>M</kbd> mute · <kbd>G</kbd> groove · <kbd>R</kbd> record · <kbd>K</kbd> keys</li>
       </ul>

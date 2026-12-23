@@ -57,7 +57,8 @@ test('a program named in the address loads, and changing the address loads anoth
 
 test('a group name opens the rest of its controls and Escape closes it', async ({ page }) => {
   await open(page);
-  const trigger = page.getByRole('button', { name: 'Loop', exact: true });
+  const trigger = page.locator('#groups .gname', { hasText: 'Loop' });
+  await expect(trigger).toContainText('+5');
   await trigger.click();
   const panel = page.locator('#panel-loop');
   await expect(panel).toBeVisible();
@@ -167,7 +168,15 @@ test('Keys mode plays the scale', async ({ page }) => {
   const before = await param(page, 'pitch');
   await page.keyboard.press('d');
   expect(await param(page, 'pitch')).not.toBe(before);
-  await page.keyboard.press('Escape');
+  // the same notes can be tapped or clicked, and the octave buttons rename them
+  const first = page.locator('#notekeys button').first();
+  const low = await first.textContent();
+  await page.getByRole('button', { name: 'Oct +' }).click();
+  expect(await first.textContent()).not.toBe(low);
+  const held = await param(page, 'pitch');
+  await page.locator('#notekeys button').nth(4).click();
+  expect(await param(page, 'pitch')).not.toBe(held);
+  await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('#keysrow')).toBeHidden();
 });
 

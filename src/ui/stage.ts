@@ -2,7 +2,7 @@
 // the buttons along its top edge, keyboard shortcuts and note input.
 
 import type { Instrument } from '../engine/instrument';
-import { degToMidi, SCALES } from '../harmony';
+import { degToMidi, noteName, SCALES } from '../harmony';
 import { clamp01 } from '../dsp';
 
 const NOTE_KEYS = 'asdfghjk';
@@ -86,10 +86,30 @@ export function initStage(inst: Instrument, canvas: HTMLCanvasElement, hooks: { 
   // ---------- notes: the keyboard row and MIDI ----------
   const keysBtn = $('keys'), keysRow = document.getElementById('keysrow')!;
   let keysOn = false, octave = 0, midiAsked = false;
+  const midiFor = (deg: number): number => degToMidi(inst.P.root, inst.P.scale, deg + octave * SCALES[inst.P.scale].steps.length);
   function playDegree(deg: number): void {
     inst.startAudio();
-    inst.playNote(degToMidi(inst.P.root, inst.P.scale, deg + octave * SCALES[inst.P.scale].steps.length));
+    inst.playNote(midiFor(deg));
   }
+  // The same eight notes as buttons on the picture, so they can be tapped on a phone or clicked.
+  const noteBtns = [...NOTE_KEYS].map((letter, deg) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'nk';
+    b.innerHTML = '<b></b><i></i>';
+    b.lastElementChild!.textContent = letter.toUpperCase();
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); playDegree(deg); b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 160); });
+    b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); playDegree(deg); } });
+    document.getElementById('notekeys')!.appendChild(b);
+    return b;
+  });
+  const nameNotes = (): void => noteBtns.forEach((b, deg) => {
+    const name = noteName(midiFor(deg)).replace('#', '♯');
+    b.firstElementChild!.textContent = name;
+    b.setAttribute('aria-label', 'Play ' + name);
+  });
+  const setOctave = (o: number): void => { octave = Math.max(-1, Math.min(2, o)); nameNotes(); };
+  inst.onParam((key) => { if (key === 'root' || key === 'scale') nameNotes(); });
   function askMidi(): void {
     if (midiAsked || !navigator.requestMIDIAccess) return;
     midiAsked = true;
@@ -104,7 +124,10 @@ export function initStage(inst: Instrument, canvas: HTMLCanvasElement, hooks: { 
       access.onstatechange = hook;
     }, () => { /* MIDI refused: the keyboard row still works */ });
   }
-  const toggleKeys = toggle(keysBtn, (on) => { keysOn = on; keysRow.hidden = !on; if (on) askMidi(); });
+  const toggleKeys = toggle(keysBtn, (on) => { keysOn = on; keysRow.hidden = !on; if (on) { nameNotes(); askMidi(); } });
+  $('octdown').addEventListener('click', () => setOctave(octave - 1));
+  $('octup').addEventListener('click', () => setOctave(octave + 1));
+  $('keysoff').addEventListener('click', () => toggleKeys());
 
   // ---------- shortcuts ----------
   window.addEventListener('keydown', (e) => {
@@ -115,8 +138,8 @@ export function initStage(inst: Instrument, canvas: HTMLCanvasElement, hooks: { 
       if (k === 'escape') { toggleKeys(); return; }
       const deg = NOTE_KEYS.indexOf(k);
       if (deg !== -1 && k.length === 1) { if (!e.repeat) playDegree(deg); return; }
-      if (k === 'z') { octave = Math.max(-1, octave - 1); return; }
-      if (k === 'x') { octave = Math.min(2, octave + 1); return; }
+      if (k === 'z') { setOctave(octave - 1); return; }
+      if (k === 'x') { setOctave(octave + 1); return; }
     }
     if (k === 'h') toggleHold();
     else if (k === 'c') inst.clear();
