@@ -26,11 +26,11 @@ export function createRenderer(canvas: HTMLCanvasElement, core: Core) {
     return s;
   }
   function program(vs: string, fs: string): Prog {
-    const p = gl.createProgram()!;
+    const p = gl.createProgram();
     gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) || 'program link failed');
-    const u: Record<string, WebGLUniformLocation | null> = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    const u: Record<string, WebGLUniformLocation | null> = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) as number;
     for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i)!; const loc = gl.getUniformLocation(p, a.name); u[a.name] = loc; if (a.name.endsWith('[0]')) u[a.name.slice(0, -3)] = loc; }
     return { p, u };
   }
@@ -56,14 +56,14 @@ export function createRenderer(canvas: HTMLCanvasElement, core: Core) {
   gl.bindVertexArray(vaoEmpty);
 
   function makeTarget(w: number, h: number, fmt: number[] = FMT): Target {
-    const tex = gl.createTexture()!;
+    const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, fmt[0], w, h, 0, fmt[1], fmt[2], null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    const fb = gl.createFramebuffer()!;
+    const fb = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);

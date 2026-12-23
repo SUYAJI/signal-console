@@ -1,10 +1,11 @@
 import './styles.css';
 import { createInstrument, type Instrument } from './engine/instrument';
-import { DEFAULTS, type Params } from './params';
 import { decodePatch } from './patch';
 import { buildControls } from './ui/controls';
 import { initStage } from './ui/stage';
 import { initRecorder } from './ui/recorder';
+import { initKeep } from './ui/keep';
+import { unpackItem } from './library';
 import { initPage } from './ui/page';
 
 declare global {
@@ -36,19 +37,29 @@ function boot(): void {
   let armDraw = (): void => {};
   const controls = buildControls(inst, { onProgram, onDraw: () => armDraw() });
   const stage = initStage(inst, canvas, { onProgram, record: () => record() });
-  armDraw = stage.armDraw;
-  record = initRecorder(inst, canvas, (msg) => stage.say(msg, 4000)).toggle;
+  armDraw = () => stage.armDraw();
+  const say = (msg: string, ms?: number): void => stage.say(msg, ms);
+  const keep = initKeep(inst, canvas, say);
+  const recorder = initRecorder(inst, canvas, keep, say);
+  record = () => recorder.toggle();
   initPage(inst, { onProgram: (i) => { controls.closePanel(); onProgram(i); } });
 
-  // The address can name a program (#caustic) and carry a patch (#caustic;ratio=2&fold=0.3).
-  const [id, patch] = decodeURIComponent(location.hash.slice(1)).split(';');
-  const fromHash = inst.presets.findIndex((pr) => pr.id === id);
-  inst.applyPreset(fromHash >= 0 ? fromHash : 1);
-  if (patch) {
-    const base: Partial<Params> = { ...DEFAULTS };
-    delete base.gOn;
-    inst.applyPatch({ ...base, ...decodePatch(patch) });
+  // The address can name a program (#caustic), carry a sound (#caustic;ratio=2&fold=0.3),
+  // or carry a saved sound or a take in packed form (#t=...).
+  function openAddress(): void {
+    const hash = decodeURIComponent(location.hash.slice(1));
+    if (hash.startsWith('t=')) {
+      void unpackItem(hash.slice(2)).then((item) => { if (item) keep.openLinked(item); else say('That link could not be read.', 4000); });
+      return;
+    }
+    const [id, patch] = hash.split(';');
+    const index = inst.presets.findIndex((pr) => pr.id === id);
+    if (patch) inst.loadState(id, decodePatch(patch));
+    else if (index >= 0) inst.applyPreset(index);
   }
+  inst.applyPreset(1);
+  openAddress();
+  window.addEventListener('hashchange', () => { keep.stop(); openAddress(); });
 
   if (query.has('debug')) window.__sc = inst;
   inst.start();

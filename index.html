@@ -47,13 +47,20 @@
         <button class="cap" id="hold" type="button" aria-pressed="false" title="Stop drawing the beam into the loop (H)"><i class="led"></i>Hold beam</button>
         <button class="cap" id="clear" type="button" title="Empty the loop (C)">Clear</button>
         <button class="cap" id="mute" type="button" aria-pressed="false" title="Mute (M)"><i class="led"></i>Mute</button>
-        <button class="cap" id="rec" type="button" title="Record 8 seconds of picture and sound (R)"><i class="led rec"></i><span>Rec 8 s</span></button>
-        <button class="cap" id="link" type="button" title="Copy a link that opens the instrument with these settings">Copy patch link</button>
+        <button class="cap" id="save" type="button" title="Keep these settings in your list under the instrument">Save sound</button>
+        <button class="cap" id="rec" type="button" aria-pressed="false" title="Record picture and sound until you press it again (R)"><i class="led rec"></i><span>Record</span></button>
       </div>
       <div class="banner" id="banner" role="status"></div>
       <button class="start" id="start" type="button">Start sound</button>
       <div class="keysrow" id="keysrow" hidden>
         <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd><kbd>G</kbd><kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><span>play the scale</span><kbd>Z</kbd><kbd>X</kbd><span>octave</span><kbd class="wide">Esc</kbd><span>leave</span>
+      </div>
+      <div class="tcard" id="tcard" role="group" aria-label="The take you just recorded" hidden>
+        <p id="tinfo"></p>
+        <button class="cap" id="tplay" type="button">Play it back</button>
+        <button class="cap" id="tvid" type="button">Download video</button>
+        <button class="cap" id="taud" type="button">Download audio</button>
+        <button class="cap" id="tclose" type="button">Close</button>
       </div>
       <div class="read" aria-live="off"><b id="chord"></b><span id="keyname"></span></div>
       <div class="mpanels" id="panels"></div>
@@ -61,15 +68,6 @@
     <div class="strip" id="controls">
       <div class="pads" id="pads" role="group" aria-label="Programs"></div>
       <div class="groups" id="groups"></div>
-    </div>
-    <div class="take" id="take" hidden>
-      <video id="takevid" controls loop playsinline></video>
-      <div class="takeinfo">
-        <p id="takeinfo"></p>
-        <button class="cap" id="dlav" type="button">Save picture + sound</button>
-        <button class="cap" id="dla" type="button">Save sound only</button>
-        <p id="dlnote" role="status"></p>
-      </div>
     </div>
   </section>
 
@@ -79,12 +77,15 @@
         <p class="eyebrow">Program <span data-bind="num"></span> of 06</p>
         <h1 data-bind="name">Signal Console</h1>
         <p class="meta"><span data-bind="engine"></span> engine · <span data-bind="key"></span> · <span data-bind="bpm"></span> bpm</p>
-        <p class="what">Two signals draw a figure. The last frame is moved and fed back. Where the image sits and how wide it is choose the notes.</p>
+        <p class="what" data-bind="about"></p>
       </div>
       <div>
-        <h2 class="label">Six programs</h2>
+        <h2 class="label">Yours</h2>
+        <ol class="plist mine" id="mine" hidden></ol>
+        <p class="fine first" id="mine-empty">Nothing saved yet. Save sound keeps your settings here, and Record keeps a performance that plays back with the knobs moving.</p>
+        <h2 class="label second">Programs</h2>
         <ol class="plist" id="plist"></ol>
-        <p class="fine">A program is a starting point. Every control stays live after you load one.</p>
+        <p class="fine">A program is a starting point. Every control stays live after you load one. What you save stays in this browser, and a link carries it anywhere else.</p>
       </div>
     </section>
 
@@ -92,17 +93,14 @@
       <div>
         <h2>Sound into picture</h2>
         <p>The beam is drawn by the same two signals you hear, left and right.</p>
-        <dl><dt>Pitch</dt><dd data-val="pitch"></dd><dt>Ratio</dt><dd data-val="ratio"></dd><dt>Fold</dt><dd data-val="fold"></dd></dl>
       </div>
       <div>
         <h2>Picture into itself</h2>
         <p>Each frame is the last one, moved a little and laid back down.</p>
-        <dl><dt>Persist</dt><dd data-val="persist"></dd><dt>Zoom</dt><dd data-val="zoom"></dd><dt>Rotate</dt><dd data-val="rotate"></dd></dl>
       </div>
       <div>
         <h2>Picture into sound</h2>
         <p>Where the image sits and how wide it is pick three notes from the scale.</p>
-        <dl><dt>Chord</dt><dd id="chord2"></dd><dt>Scale</dt><dd data-bind="key"></dd><dt>Sweep</dt><dd data-val="sweep"></dd></dl>
       </div>
     </section>
 
@@ -111,13 +109,14 @@
       <ul>
         <li><b>Drag on the picture</b> to move the center of the loop. Double‑click to recenter.</li>
         <li><b>Knobs</b> turn by dragging up and down, the scroll wheel or the arrow keys. Hold Shift for fine steps. Double‑click to reset.</li>
-        <li><b>A group's name</b> on the strip opens all of its controls and a live view of what it is doing.</li>
+        <li><b>A group's name</b> on the strip opens the rest of its controls and a live view of what it is doing.</li>
+        <li><b>Save sound</b> keeps the current settings in your list. <b>Record</b> runs until you press it again, then offers the video and keeps the take.</li>
         <li><kbd>1</kbd> to <kbd>6</kbd> programs · <kbd>H</kbd> hold · <kbd>C</kbd> clear · <kbd>M</kbd> mute · <kbd>G</kbd> groove · <kbd>R</kbd> record · <kbd>K</kbd> keys</li>
       </ul>
     </section>
 
     <footer>
-      <span>Signal Console 0.5 · Sky Fuzell-Casey</span>
+      <span>Signal Console 0.6 · Sky Fuzell-Casey</span>
       <span><a href="https://github.com/SUYAJI/signal-console">Source on GitHub</a><a href="./0.4/">Version 0.4</a><a href="https://signal-console-seven.vercel.app/">Pattern Computer 01, the first panel</a></span>
     </footer>
   </div>

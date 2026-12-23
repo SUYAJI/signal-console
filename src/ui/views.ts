@@ -109,9 +109,11 @@ export function createView(inst: Instrument, kind: ViewKind, canvas: HTMLCanvasE
       c2.fillText('0 dBFS', 6, toY(1) + 14); c2.fillText('-6', 6, toY(0.5) + 14);
       const ctx = inst.audio.ctx;
       const lat = ctx ? `  ·  audio ${Math.round((ctx.outputLatency || ctx.baseLatency || 0) * 1000)} ms` : '';
-      c2.fillText(`${inst.stats.fps} fps${lat}`, 6, h - 8);
+      c2.textAlign = 'right';
+      c2.fillText(`${inst.stats.fps} fps${lat}`, w - 6, 16);
+      c2.textAlign = 'left';
       c2.fillStyle = '#dcd9d0'; c2.font = `13px ${MONO}`;
-      c2.fillText(`peak ${db(meter.hold)} dBFS   rms ${db(meter.rms)}   clips ${meter.clips}`, 110, h - 8);
+      c2.fillText(`peak ${db(meter.hold)} dBFS   rms ${db(meter.rms)}   clips ${meter.clips}`, 6, h - 8);
     };
   }
   return view;

@@ -1,82 +1,97 @@
-// Record 8 seconds of picture and sound, then offer the take for download.
+// Record: press once to start, again to stop. A recording is two things at once:
+// the video and sound as files, and a take, which is everything that was done while it ran.
 
 import type { Instrument } from '../engine/instrument';
+import { captureSound, clock, MAX_TAKE_MS, packShape, thin, type TakeEvent } from '../library';
+import type { Keep, TakeFiles } from './keep';
 
-const SECONDS = 8;
+// MP4 first: it opens everywhere. WebM where the browser cannot write MP4.
+const VIDEO_TYPES = ['video/mp4;codecs=avc1.640033,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+const AUDIO_TYPES = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
 
-function pickType(cands: string[]): string | null {
-  if (!window.MediaRecorder) return null;
-  for (const t of cands) if (MediaRecorder.isTypeSupported(t)) return t;
-  return '';
-}
+const pick = (types: string[]): string | undefined => types.find((t) => MediaRecorder.isTypeSupported(t));
+const ext = (mime: string): string => (mime.includes('mp4') ? 'mp4' : 'webm');
+const stamp = (): string => new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
 
-export function initRecorder(inst: Instrument, canvas: HTMLCanvasElement, say: (msg: string) => void): { toggle(): void } {
+export function initRecorder(inst: Instrument, canvas: HTMLCanvasElement, keep: Keep, say: (msg: string, ms?: number) => void): { toggle(): void } {
   const btn = document.getElementById('rec') as HTMLButtonElement;
   const label = btn.querySelector('span')!;
-  const panel = document.getElementById('take')!;
-  const vid = document.getElementById('takevid') as HTMLVideoElement;
-  const info = document.getElementById('takeinfo')!;
-  const note = document.getElementById('dlnote')!;
-  let take: { bv: Blob; ba: Blob; url: string; vName: string; aName: string } | null = null;
+  let stopNow: (() => void) | null = null;
 
-  function offer(blob: Blob, name: string): void {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    note.textContent = 'Saved to your downloads folder.';
-  }
-  document.getElementById('dlav')!.addEventListener('click', () => take && offer(take.bv, take.vName));
-  document.getElementById('dla')!.addEventListener('click', () => take && offer(take.ba, take.aName));
-
-  function record(): void {
-    if (btn.disabled) return;
+  function start(): void {
+    if (!window.MediaRecorder) { say('Recording is not supported in this browser.', 4000); return; }
+    keep.stop();
     inst.startAudio();
     const graph = inst.audio.graph;
-    const vType = pickType(['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']);
-    if (vType === null || !graph) { say('Recording is not supported in this browser.'); return; }
-    const aType = pickType(['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']) || '';
-    const vs = canvas.captureStream(60);
-    const both = new MediaStream([...vs.getVideoTracks(), ...graph.recDest.stream.getAudioTracks()]);
-    const r1 = new MediaRecorder(both, vType ? { mimeType: vType, videoBitsPerSecond: 12e6 } : undefined);
-    const r2 = new MediaRecorder(graph.recDest.stream, aType ? { mimeType: aType } : undefined);
-    const c1: Blob[] = [], c2: Blob[] = [];
-    r1.ondataavailable = (e) => { if (e.data.size) c1.push(e.data); };
-    r2.ondataavailable = (e) => { if (e.data.size) c2.push(e.data); };
-    let done = 0;
-    const finish = (): void => {
-      if (++done < 2) return;
-      const bv = new Blob(c1, { type: r1.mimeType || 'video/webm' }), ba = new Blob(c2, { type: r2.mimeType || 'audio/webm' });
-      const ext = (r1.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
-      if (take) URL.revokeObjectURL(take.url);
-      const url = URL.createObjectURL(bv);
-      vid.src = url;
-      vid.play().catch(() => { /* autoplay refused: the controls are there */ });
-      take = { bv, ba, url, vName: 'signal-console-loop.' + ext, aName: 'signal-console-sound.' + ((r2.mimeType || '').includes('mp4') ? 'mp4' : 'webm') };
-      info.textContent = `${SECONDS} s take · ${(bv.size / 1e6).toFixed(1)} MB · ${r1.mimeType || 'video'}`;
-      note.textContent = '';
-      panel.hidden = false;
-      btn.classList.remove('on');
-      btn.disabled = false;
-      label.textContent = `Rec ${SECONDS} s`;
-      vs.getTracks().forEach((t) => t.stop());
+    if (!graph) { say('Recording needs sound, and sound could not start.', 4000); return; }
+
+    // the take: where things stood, then what was done
+    const preset = inst.presets[inst.activePreset]?.id ?? '';
+    const begin = captureSound(inst.P, preset, inst.core.shape);
+    const ev: TakeEvent[] = [];
+    const t0 = performance.now();
+    const at = (): number => Math.round(performance.now() - t0);
+    if (inst.P.gOn) ev.push([0, 'gOn', 1]);
+    if (inst.core.st.hold) ev.push([0, '!hold', 1]);
+    const offs = [
+      inst.onParam((key, value) => ev.push([at(), key, Number(value.toPrecision(6))])),
+      inst.onAction((kind, value) => {
+        if (kind === 'shape') ev.push([at(), '!shape', packShape(inst.core.shape.x, inst.core.shape.y)]);
+        else ev.push([at(), '!' + kind, value]);
+      }),
+      // loading a program empties the picture
+      inst.onPreset(() => ev.push([at(), '!clear'])),
+    ];
+
+    // the files
+    const vType = pick(VIDEO_TYPES), aType = pick(AUDIO_TYPES);
+    const picture = canvas.captureStream(60);
+    const both = new MediaStream([...picture.getVideoTracks(), ...graph.recDest.stream.getAudioTracks()]);
+    const rv = new MediaRecorder(both, { ...(vType ? { mimeType: vType } : {}), videoBitsPerSecond: 16e6, audioBitsPerSecond: 256e3 });
+    const ra = new MediaRecorder(graph.recDest.stream, { ...(aType ? { mimeType: aType } : {}), audioBitsPerSecond: 256e3 });
+    const cv: Blob[] = [], ca: Blob[] = [];
+    rv.ondataavailable = (e) => { if (e.data.size) cv.push(e.data); };
+    ra.ondataavailable = (e) => { if (e.data.size) ca.push(e.data); };
+
+    let left = 2, failed = false;
+    const done = (): void => {
+      if (--left) return;
+      picture.getTracks().forEach((t) => t.stop());
+      const dur = Math.min(MAX_TAKE_MS, at());
+      const vm = rv.mimeType || vType || 'video/webm', am = ra.mimeType || aType || 'audio/webm';
+      const video = new Blob(cv, { type: vm }), audio = new Blob(ca, { type: am });
+      const name = 'signal-console-' + stamp();
+      const files: TakeFiles | null = failed || !video.size ? null
+        : { video, audio, videoName: `${name}.${ext(vm)}`, audioName: `${name}-sound.${ext(am)}`, label: `${ext(vm).toUpperCase()} ${(video.size / 1e6).toFixed(1)} MB` };
+      if (!files) say('The video could not be written, but the take was kept and plays back.', 5000);
+      void keep.addTake({ ...begin, dur, ev: thin(ev) }, files);
     };
-    r1.onstop = finish;
-    r2.onstop = finish;
-    r1.start();
-    r2.start();
+    rv.onstop = done;
+    ra.onstop = done;
+    rv.onerror = ra.onerror = () => { failed = true; };
+    rv.start(1000);
+    ra.start(1000);
+
     btn.classList.add('on');
-    btn.disabled = true;
-    let left = SECONDS;
-    label.textContent = 'Rec ' + left;
-    const iv = setInterval(() => {
-      left--;
-      label.textContent = 'Rec ' + left;
-      if (left <= 0) { clearInterval(iv); r1.stop(); r2.stop(); }
-    }, 1000);
+    btn.setAttribute('aria-pressed', 'true');
+    const tick = setInterval(() => {
+      label.textContent = 'Stop ' + clock(at());
+      if (at() >= MAX_TAKE_MS) stopNow?.();
+    }, 250);
+    label.textContent = 'Stop 0:00';
+    stopNow = () => {
+      stopNow = null;
+      clearInterval(tick);
+      offs.forEach((off) => off());
+      btn.classList.remove('on');
+      btn.setAttribute('aria-pressed', 'false');
+      label.textContent = 'Record';
+      if (rv.state !== 'inactive') rv.stop(); else done();
+      if (ra.state !== 'inactive') ra.stop(); else done();
+    };
   }
-  btn.addEventListener('click', record);
-  return { toggle: record };
+
+  const toggle = (): void => { if (stopNow) stopNow(); else start(); };
+  btn.addEventListener('click', toggle);
+  return { toggle };
 }

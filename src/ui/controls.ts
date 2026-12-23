@@ -1,23 +1,13 @@
 // The performance strip and the module panels.
 // The strip holds the six program pads and, for each module, the few controls you reach for while playing.
-// A module's name opens its panel: every control it has, a live view, and a line on what the view shows.
+// A module's name opens its panel: the rest of its controls, a live view, and a line on what the view shows.
+// A control is on the strip or in the panel, never both.
 
 import type { Instrument } from '../engine/instrument';
 import { CONTROLS, MODULES, type ModuleSpec, type ParamKey } from '../params';
 import { createKnob } from './knob';
 import { createSegmented } from './segmented';
 import { createView } from './views';
-
-/** The full one-line role of each module, shown in its panel. */
-const ROLES: Record<string, string> = {
-  program: 'Which engine turns the signal into light. All of them feed the same loop.',
-  beam: 'Two signals draw the figure. X plays left, Y plays right.',
-  loop: 'The last frame, moved and fed back. Its trails are the echoes you hear.',
-  harmony: 'Where the image sits and how wide it is choose the notes.',
-  voices: 'Three ways the same image is heard.',
-  groove: 'A quiet half-time dub pulse under the voices. Kick and sub follow the harmony.',
-  out: 'Level, tone and the echo.',
-};
 
 function control(inst: Instrument, m: ModuleSpec, key: ParamKey): HTMLElement {
   const spec = CONTROLS[key];
@@ -62,7 +52,7 @@ export function buildControls(inst: Instrument, hooks: { onProgram(i: number): v
     trigger.className = 'gname';
     trigger.setAttribute('aria-expanded', 'false');
     trigger.setAttribute('aria-controls', 'panel-' + m.id);
-    trigger.title = 'All ' + m.name + ' controls';
+    trigger.title = 'More ' + m.name + ' controls and a live view';
     trigger.innerHTML = `<span>${m.name}</span><i aria-hidden="true"></i>`;
     const gk = document.createElement('div');
     gk.className = 'gknobs';
@@ -75,11 +65,11 @@ export function buildControls(inst: Instrument, hooks: { onProgram(i: number): v
     panel.className = 'mpanel';
     panel.id = 'panel-' + m.id;
     panel.hidden = true;
-    panel.setAttribute('aria-label', m.name + ', all controls');
-    panel.innerHTML = `<header><div><h3>${m.name}</h3><p>${ROLES[m.id] ?? m.role}</p></div><button type="button" class="cap close">Close</button></header>
+    panel.setAttribute('aria-label', m.name + ', more controls');
+    panel.innerHTML = `<header><div><h3>${m.name}</h3><p>${m.role}</p></div><button type="button" class="cap close">Close</button></header>
       <div class="pbody"><figure><canvas class="view" aria-hidden="true"></canvas><figcaption>${m.note}</figcaption></figure><div class="pknobs"></div></div>`;
     const pk = panel.querySelector('.pknobs')!;
-    m.all.forEach((k) => pk.appendChild(control(inst, m, k)));
+    m.all.filter((k) => !m.strip.includes(k)).forEach((k) => pk.appendChild(control(inst, m, k)));
     if (m.draw) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -105,6 +95,8 @@ export function buildControls(inst: Instrument, hooks: { onProgram(i: number): v
       trigger.setAttribute('aria-expanded', 'true');
       open = { panel, trigger };
       closeBtn.focus({ preventScroll: true });
+      // on a small screen the strip can be below the picture, so bring the panel into view
+      panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     });
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) closePanel(true); });

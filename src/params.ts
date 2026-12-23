@@ -84,7 +84,7 @@ const K = (key: ParamKey, label: string, curve: Curve, fmt: (v: number) => strin
 const G = (key: ParamKey, label: string, options: ReadonlyArray<readonly [string, number]>): SegSpec => ({ kind: 'seg', key, label, options });
 
 export const CONTROLS: Partial<Record<ParamKey, ControlSpec>> = {
-  engine: G('engine', 'Engine', ENGINES.map((n, i) => [n, i] as const)),
+  engine: G('engine', 'Type', ENGINES.map((n, i) => [n, i] as const)),
   detail: K('detail', 'Detail', lin(0, 1), f2),
   energy: K('energy', 'Energy', lin(0, 1), f2),
   inject: K('inject', 'Inject', lin(0.1, 2), f2, { detents: [1] }),
@@ -99,7 +99,7 @@ export const CONTROLS: Partial<Record<ParamKey, ControlSpec>> = {
   persist: K('persist', 'Persist', lin(0.7, 0.995), f3),
   zoom: K('zoom', 'Zoom', logr(0.9, 1.12), f3, { detents: [1] }),
   rotate: K('rotate', 'Rotate', bip(0.09), (v) => ((v * 180) / Math.PI).toFixed(2) + '°', { detents: [0], bipolar: true }),
-  grow: K('grow', 'Grow', bip(4), (v) => (Math.abs(v) < 0.005 ? 'off' : (v > 0 ? 'grow ' : 'erode ') + Math.abs(v).toFixed(2)), { detents: [0], bipolar: true }),
+  grow: K('grow', 'Edges', bip(4), (v) => (Math.abs(v) < 0.005 ? 'off' : (v > 0 ? 'grow ' : 'erode ') + Math.abs(v).toFixed(2)), { detents: [0], bipolar: true }),
   hue: K('hue', 'Hue', lin(0, 1), f2),
   shift: K('shift', 'Shift', bip(0.05), (v) => (v * 360).toFixed(1) + '°/step', { detents: [0], bipolar: true }),
   blur: K('blur', 'Blur', lin(0, 1), f2),
@@ -115,7 +115,7 @@ export const CONTROLS: Partial<Record<ParamKey, ControlSpec>> = {
   vScore: K('vScore', 'Score', lin(0, 1), f2),
   sweep: K('sweep', 'Sweep', lin(0, 1.2), (v) => (v < 0.001 ? 'held' : v.toFixed(2) + ' /s'), { detents: [0] }),
 
-  gOn: G('gOn', 'Groove', [['OFF', 0], ['ON', 1]]),
+  gOn: G('gOn', 'Run', [['OFF', 0], ['ON', 1]]),
   gLevel: K('gLevel', 'Level', lin(0, 1), f2),
   gTempo: K('gTempo', 'Tempo', lin(78, 88), (v) => Math.round(v) + ' bpm', { step: 1 }),
   gVary: K('gVary', 'Vary', lin(0, 1), f2),
@@ -136,7 +136,7 @@ export interface ModuleSpec {
   role: string;
   /** The controls kept on the performance strip. */
   strip: ParamKey[];
-  /** Every control of the module, in the order the full panel shows them. */
+  /** Every control of the module. The panel shows the ones that are not on the strip. */
   all: ParamKey[];
   view: ViewKind;
   note: string;
@@ -146,37 +146,37 @@ export interface ModuleSpec {
 
 export const MODULES: ModuleSpec[] = [
   {
-    id: 'program', name: 'Program', role: 'which engine turns the signal into light',
+    id: 'program', name: 'Engine', role: 'Which engine turns the signal into light. All four feed the same loop.',
     strip: ['detail', 'energy'], all: ['engine', 'detail', 'energy', 'inject'], view: 'field',
     note: "What the engine hands to the loop this frame. FIGURE draws the signal as points, WAVES radiates ripples from it, RASTER weaves it as scanlines, FLOW sends particles chasing it along the loop's contours.",
   },
   {
-    id: 'beam', name: 'Beam', role: 'two signals draw the figure',
+    id: 'beam', name: 'Beam', role: 'Two signals draw the figure. X plays left, Y plays right.',
     strip: ['ratio', 'fold'], all: ['ratio', 'drift', 'fold', 'size', 'pitch', 'source'], view: 'wave', draw: true,
-    note: 'Four cycles of each signal, read from the audio that is playing. X plays left, Y plays right.',
+    note: 'Four cycles of each signal, read from the audio that is playing.',
   },
   {
-    id: 'loop', name: 'Loop', role: 'the last frame, moved and fed back',
+    id: 'loop', name: 'Loop', role: 'The last frame, moved and fed back. Its trails are the echoes you hear.',
     strip: ['persist', 'zoom', 'rotate'], all: ['persist', 'zoom', 'rotate', 'grow', 'hue', 'shift', 'blur', 'mirror'], view: 'grid',
-    note: "Where each pixel's content was 40 steps ago. Its trails are the echoes you hear, and the reader measures this image.",
+    note: "The grid shows where each pixel's content was 40 steps ago. The reader measures this image.",
   },
   {
-    id: 'harmony', name: 'Harmony', role: 'the picture chooses the notes',
+    id: 'harmony', name: 'Harmony', role: 'Where the image sits and how wide it is choose the notes.',
     strip: ['root'], all: ['root', 'cons', 'glide', 'scale'], view: 'harm',
     note: 'The brightness map the reader sees. Height of the centroid picks the root degree, width places the upper voices.',
   },
   {
-    id: 'voices', name: 'Voices', role: 'three ways the image is heard',
+    id: 'voices', name: 'Voices', role: 'Three ways the same image is heard.',
     strip: ['sweep'], all: ['vBeam', 'vChord', 'vScore', 'sweep'], view: 'bars',
     note: 'The column under the playhead, one sine per band, tuned to the Harmony scale. Low notes at the bottom.',
   },
   {
-    id: 'groove', name: 'Groove', role: 'a quiet half-time dub pulse',
+    id: 'groove', name: 'Groove', role: 'A quiet half-time dub pulse under the voices. Kick and sub follow the harmony.',
     strip: ['gOn'], all: ['gOn', 'gLevel', 'gTempo', 'gVary', 'gSwing', 'gDub', 'gSpace'], view: 'groove',
-    note: 'This bar as it is being played. Kick on one, rim on the half bar, everything else is chosen each bar by Vary. Kick and sub follow the harmony. While the groove runs the score playhead locks to whole bars.',
+    note: 'This bar as it is being played. Kick on one, rim on the half bar; Vary chooses the rest each bar. While the groove runs, the score playhead locks to whole bars.',
   },
   {
-    id: 'out', name: 'Out', role: 'level and tone',
+    id: 'out', name: 'Out', role: 'Level, tone and the echo.',
     strip: ['master', 'tone'], all: ['master', 'tone', 'echo'], view: 'meter',
     note: 'Output level over the last few seconds, after the soft limiter and before Level. The line is 0 dBFS; the limiter keeps peaks under it.',
   },

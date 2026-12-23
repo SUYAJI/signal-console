@@ -4,7 +4,6 @@
 import type { Instrument } from '../engine/instrument';
 import { degToMidi, SCALES } from '../harmony';
 import { clamp01 } from '../dsp';
-import { encodePatch } from '../patch';
 
 const NOTE_KEYS = 'asdfghjk';
 
@@ -75,18 +74,14 @@ export function initStage(inst: Instrument, canvas: HTMLCanvasElement, hooks: { 
     btn.addEventListener('click', flip);
     return flip;
   };
-  const toggleHold = toggle($('hold'), (on) => inst.setHold(on));
+  // Hold can also change when a take is played back, so the button follows the instrument instead of keeping its own state.
+  const holdBtn = $('hold');
+  const toggleHold = (): void => inst.setHold(!inst.core.st.hold);
+  holdBtn.addEventListener('click', toggleHold);
+  inst.onAction((kind, v) => { if (kind === 'hold') holdBtn.setAttribute('aria-pressed', String(!!v)); });
   const toggleMute = toggle($('mute'), (on) => inst.setMuted(on));
   toggle($('reader'), (on) => inst.setShowReader(on));
   $('clear').addEventListener('click', () => inst.clear());
-
-  $('link').addEventListener('click', () => {
-    const id = inst.presets[inst.activePreset]?.id ?? '';
-    const url = location.origin + location.pathname + location.search + '#' + id + ';' + encodePatch(inst.P);
-    const done = (): void => say('Link copied. It opens the instrument with these settings.', 3000);
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(done, () => { history.replaceState(null, '', url); say('The link is in the address bar.', 3000); });
-    else { history.replaceState(null, '', url); say('The link is in the address bar.', 3000); }
-  });
 
   // ---------- notes: the keyboard row and MIDI ----------
   const keysBtn = $('keys'), keysRow = document.getElementById('keysrow')!;

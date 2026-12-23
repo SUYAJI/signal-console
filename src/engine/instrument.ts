@@ -10,7 +10,7 @@ import { createCore, NPTS } from './core';
 import { createRenderer, type View } from './renderer';
 import { createAudio } from './audio';
 import { createGroove } from './groove';
-import { PARAM_KEYS, NO_SLEW, type ParamKey, type Params } from '../params';
+import { DEFAULTS, PARAM_KEYS, NO_SLEW, type ParamKey, type Params } from '../params';
 import { PRESETS } from '../presets';
 import { fold, hsv } from '../dsp';
 import { sampleShape, strokeToShape } from '../shape';
@@ -20,21 +20,15 @@ const STEP = 1 / 60;
 const TAU = 6.2831853;
 
 type ParamListener = (key: ParamKey, value: number) => void;
-
-/** A modulation route: (source value - offset) * depth is added to a parameter before smoothing. */
-export interface Route {
-  src: 'reader' | 'audio' | 'groove';
-  field: string;
-  key: ParamKey;
-  depth: number;
-  offset?: number;
-}
+/** Things done to the instrument that are not a parameter: emptying the loop, holding the beam, a new drawn shape. */
+export type Action = 'clear' | 'hold' | 'shape';
+type ActionListener = (kind: Action, value: number) => void;
 
 export type Instrument = ReturnType<typeof createInstrument>;
 
 export function createInstrument(canvas: HTMLCanvasElement) {
   const core = createCore();
-  const { P, S, st, bufX, bufY, meas, chord } = core;
+  const { P, S, st, bufX, bufY, chord } = core;
   const renderer = createRenderer(canvas, core);
   const groove = createGroove(core);
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -43,6 +37,8 @@ export function createInstrument(canvas: HTMLCanvasElement) {
   const tickListeners = new Set<() => void>();
   const audioListeners = new Set<() => void>();
   const presetListeners = new Set<(index: number) => void>();
+  const actionListeners = new Set<ActionListener>();
+  const act = (kind: Action, value = 0): void => actionListeners.forEach((f) => f(kind, value));
 
   const audio = createAudio(core, {
     onStart(ctx, graph) {
@@ -84,6 +80,24 @@ export function createInstrument(canvas: HTMLCanvasElement) {
     presetListeners.forEach((f) => f(i));
   }
 
+  /** Replace the drawn waveform. */
+  function setShape(x: ArrayLike<number>, y: ArrayLike<number>): void {
+    core.shape.x.set(x);
+    core.shape.y.set(y);
+    if (P.source === 1) audio.setSource(1);
+    act('shape');
+  }
+
+  /** Load a saved sound: its program, then every value on top, then its drawn waveform if it has one. */
+  function loadState(presetId: string, patch: Partial<Params>, shape?: { x: ArrayLike<number>; y: ArrayLike<number> }): void {
+    const i = PRESETS.findIndex((pr) => pr.id === presetId);
+    applyPreset(i >= 0 ? i : Math.max(0, activePreset));
+    if (shape) setShape(shape.x, shape.y);
+    const base: Partial<Params> = { ...DEFAULTS };
+    delete base.gOn;   // the groove only starts from a click
+    applyPatch({ ...base, ...patch });
+  }
+
   /** Apply values from a patch link on top of whatever is loaded. */
   function applyPatch(p: Partial<Params>): void {
     for (const k of Object.keys(p) as ParamKey[]) set(k, p[k] as number);
@@ -91,87 +105,6 @@ export function createInstrument(canvas: HTMLCanvasElement) {
     chord.rootDeg = null;
     renderer.clearLoop();
   }
-
-  // ---------- modulation bus: the extension point for audio-reactive control ----------
-  // Sources publish normalized measurements. A route behaves exactly like a hand on the knob.
-  // The loop reader is the first source; an audio input is the second. Nothing in the interface uses these yet.
-  const inputMeas = { level: 0, slow: 0, transient: 0, centroid: 0, bands: new Float32Array(8) };
-  const mod = {
-    sources: {
-      reader: (): Record<string, number> => ({ level: meas.level, cx: meas.cx, cy: meas.cy, width: meas.sx, height: meas.sy }),
-      audio: (): Record<string, unknown> => inputMeas,
-      groove: (): Record<string, number> => ({ kick: groove.kickEnv() }),
-    },
-    routes: [] as Route[],
-    sum: {} as Partial<Record<ParamKey, number>>,
-    collect(): Partial<Record<ParamKey, number>> {
-      const o = this.sum;
-      for (const k in o) o[k as ParamKey] = 0;
-      for (const r of this.routes) {
-        const v = this.sources[r.src]()[r.field];
-        if (typeof v === 'number') o[r.key] = (o[r.key] || 0) + (v - (r.offset || 0)) * r.depth;
-      }
-      return o;
-    },
-  };
-
-  // Audio input: attach an <audio>/<video> element, a MediaStream or an AudioNode. It is analyzed (level, transient,
-  // centroid, 8 bands) and, by default, heard through the output chain.
-  const input = {
-    node: null as AudioNode | null,
-    analyser: null as AnalyserNode | null,
-    monitor: null as GainNode | null,
-    buf: new Float32Array(2048),
-    freq: new Float32Array(1024),
-    resumeGroove: false,
-    attach(source: HTMLMediaElement | MediaStream | AudioNode, listen = true): void {
-      audio.start();
-      this.detach();
-      const ctx = audio.ctx!;
-      if (P.gOn) { this.resumeGroove = true; set('gOn', 0); }
-      if (source instanceof HTMLMediaElement) this.node = ctx.createMediaElementSource(source);
-      else if (source instanceof MediaStream) this.node = ctx.createMediaStreamSource(source);
-      else this.node = source;
-      this.analyser = ctx.createAnalyser();
-      this.analyser.fftSize = 2048;
-      this.analyser.smoothingTimeConstant = 0.6;
-      this.monitor = ctx.createGain();
-      this.monitor.gain.value = listen ? 1 : 0;
-      this.node.connect(this.analyser);
-      this.node.connect(this.monitor);
-      this.monitor.connect(audio.graph!.bus);
-    },
-    detach(): void {
-      const was = this.node;
-      if (this.node && this.monitor) { try { this.node.disconnect(); this.monitor.disconnect(); } catch { /* already disconnected */ } }
-      this.node = this.analyser = this.monitor = null;
-      if (was && this.resumeGroove) { this.resumeGroove = false; set('gOn', 1); }
-    },
-    analyze(): void {
-      const an = this.analyser;
-      const ctx = audio.ctx;
-      if (!an || !ctx) return;
-      an.getFloatTimeDomainData(this.buf);
-      an.getFloatFrequencyData(this.freq);
-      let sq = 0;
-      for (let i = 0; i < this.buf.length; i++) sq += this.buf[i] * this.buf[i];
-      const rms = Math.sqrt(sq / this.buf.length);
-      const m = inputMeas;
-      m.level += (rms - m.level) * 0.5;
-      m.slow += (rms - m.slow) * 0.03;
-      m.transient = Math.max(0, m.level - m.slow * 1.2);
-      let num = 0, den = 0;
-      const nb = this.freq.length;
-      for (let i = 1; i < nb; i++) { const a = Math.pow(10, this.freq[i] / 20); num += a * i; den += a; }
-      m.centroid = den > 0 ? num / den / nb : 0;
-      for (let b = 0; b < 8; b++) {
-        const lo = Math.floor(Math.pow(2, b) * 2), hi = Math.min(nb, Math.floor(Math.pow(2, b + 1) * 2));
-        let acc = 0;
-        for (let i = lo; i < hi; i++) acc += Math.pow(10, this.freq[i] / 20);
-        m.bands[b] = acc / Math.max(1, hi - lo);
-      }
-    },
-  };
 
   // ---------- the frame ----------
   const views: View[] = [];
@@ -182,11 +115,7 @@ export function createInstrument(canvas: HTMLCanvasElement) {
   /** Move every smoothed value toward its control, and advance the clocks that depend on them. */
   function slew(): void {
     const k = 1 - Math.exp(-STEP / 0.09);
-    const ms = mod.routes.length ? mod.collect() : null;
-    for (const key of PARAM_KEYS) {
-      const target = P[key] + (ms?.[key] ?? 0);
-      S[key] = NO_SLEW.has(key) ? P[key] : S[key] + (target - S[key]) * k;
-    }
+    for (const key of PARAM_KEYS) S[key] = NO_SLEW.has(key) ? P[key] : S[key] + (P[key] - S[key]) * k;
     st.phase += S.drift * STEP * TAU;
     const gp = groove.on && S.sweep > 0.001 ? groove.playPos(S.sweep) : null;
     st.playX = gp !== null ? gp : (st.playX + S.sweep * STEP) % 1;
@@ -230,7 +159,7 @@ export function createInstrument(canvas: HTMLCanvasElement) {
     renderer.readLoop();
     audio.update();
     const ctx = audio.ctx;
-    if (ctx) { groove.update(ctx.currentTime); input.analyze(); }
+    if (ctx) groove.update(ctx.currentTime);
 
     // 4. panel views, then the picture
     renderer.present(views);
@@ -260,22 +189,23 @@ export function createInstrument(canvas: HTMLCanvasElement) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = performance.now(); acc = 0; } });
 
   return {
-    core, P: P as Readonly<Params>, S: S as Readonly<Params>, presets: PRESETS, renderer, audio, groove, mod, input, views, stats,
-    set, applyPreset, applyPatch,
+    core, P: P as Readonly<Params>, S: S as Readonly<Params>, presets: PRESETS, renderer, audio, groove, views, stats,
+    set, applyPreset, applyPatch, loadState, setShape,
     get activePreset(): number { return activePreset; },
     /** Start drawing. Sound starts separately, from a click. */
     start(): void { requestAnimationFrame(frame); },
     startAudio(): void { audio.start(); },
-    clear(): void { renderer.clearLoop(); },
-    setHold(v: boolean): void { st.hold = v; },
+    clear(): void { renderer.clearLoop(); act('clear'); },
+    setHold(v: boolean): void { st.hold = v; act('hold', v ? 1 : 0); },
     setMuted(v: boolean): void { st.muted = v; },
     setShowReader(v: boolean): void { st.showReader = v; },
     /** Use a stroke drawn on the picture as the waveform. Returns false if it was too short. */
     drawShape(stroke: ReadonlyArray<readonly [number, number]>): boolean {
       const s = strokeToShape(stroke, renderer.width / renderer.height);
       if (!s) return false;
-      core.shape.x = s.x;
-      core.shape.y = s.y;
+      core.shape.x.set(s.x);
+      core.shape.y.set(s.y);
+      act('shape');
       set('ratio', 1);
       set('drift', 0);
       if (P.source === 1) audio.setSource(1); else set('source', 1);
@@ -284,9 +214,10 @@ export function createInstrument(canvas: HTMLCanvasElement) {
     /** Play a note: the beam's pitch moves to it. */
     playNote(midi: number): void { set('pitch', Math.max(40, Math.min(880, midiToFreq(midi)))); },
     onParam(f: ParamListener): () => void { paramListeners.add(f); return () => paramListeners.delete(f); },
-    onTick(f: () => void): void { tickListeners.add(f); },
+    onTick(f: () => void): () => void { tickListeners.add(f); return () => tickListeners.delete(f); },
+    onAction(f: ActionListener): () => void { actionListeners.add(f); return () => actionListeners.delete(f); },
     onAudioStart(f: () => void): void { audioListeners.add(f); },
-    onPreset(f: (index: number) => void): void { presetListeners.add(f); },
+    onPreset(f: (index: number) => void): () => void { presetListeners.add(f); return () => presetListeners.delete(f); },
     /** For tests and captures: advance exactly n frames with the clock stopped, then run() to resume. */
     step(n: number): void { paused = true; let t = last; for (let i = 0; i < n; i++) { t += 1000 / 60; render(t); } },
     run(): void { paused = false; last = performance.now(); acc = 0; },

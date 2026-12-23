@@ -1,7 +1,7 @@
-// The page around the instrument: the program title, the list of programs, and the notes whose values follow the controls.
+// The page around the instrument: the program's title and description, the list of programs, and the chord readout.
 
 import type { Instrument } from '../engine/instrument';
-import { CONTROLS, ENGINE_LABELS, type ParamKey } from '../params';
+import { ENGINE_LABELS, type ParamKey } from '../params';
 import { keyLabel } from '../harmony';
 
 const pretty = (name: string): string => name.replace('#', '♯');
@@ -27,25 +27,23 @@ export function initPage(inst: Instrument, hooks: { onProgram(i: number): void }
     const pr = inst.presets[i];
     bind('num', String(i + 1).padStart(2, '0'));
     bind('name', pr ? pr.name : 'Signal Console');
+    bind('about', pr ? pr.about : '');
     [...list.querySelectorAll('button')].forEach((b, j) => b.setAttribute('aria-pressed', String(j === i)));
   }
   inst.onPreset(programChanged);
 
-  // values that follow the controls
-  const vals = [...document.querySelectorAll<HTMLElement>('[data-val]')].map((el) => [el, el.dataset.val as ParamKey] as const);
+  // the line under the title follows the controls it names
   function paintParam(key: ParamKey): void {
     const P = inst.P;
     if (key === 'engine') bind('engine', ENGINE_LABELS[P.engine]);
     if (key === 'root' || key === 'scale') bind('key', pretty(keyLabel(P.root, P.scale)));
     if (key === 'gTempo') bind('bpm', String(Math.round(P.gTempo)));
-    for (const [el, k] of vals) if (k === key) { const c = CONTROLS[k]; el.textContent = c?.kind === 'knob' ? c.fmt(P[k]) : String(P[k]); }
   }
-  const keyName = document.getElementById('keyname')!;
   inst.onParam(paintParam);
-  (['engine', 'root', 'gTempo', ...vals.map(([, k]) => k)] as ParamKey[]).forEach(paintParam);
+  (['engine', 'root', 'gTempo'] as ParamKey[]).forEach(paintParam);
 
   // the chord the picture is choosing, a few times a second
-  const chordBig = document.getElementById('chord')!, chordNote = document.getElementById('chord2')!;
+  const chordBig = document.getElementById('chord')!, keyName = document.getElementById('keyname')!;
   let n = 0, shown = '';
   inst.onTick(() => {
     if (n++ % 8) return;
@@ -57,6 +55,5 @@ export function initPage(inst: Instrument, hooks: { onProgram(i: number): void }
     shown = text + key;
     chordBig.textContent = text || key;
     keyName.textContent = text ? key + ', chosen by the picture' : 'the picture chooses the notes';
-    chordNote.textContent = text || 'starts with the sound';
   });
 }

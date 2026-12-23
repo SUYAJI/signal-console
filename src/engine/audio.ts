@@ -109,7 +109,7 @@ export function createAudio(core: Core, hooks: { onStart(ctx: AudioContext, au: 
     if (au.srcX && au.srcY) { try { au.srcX.disconnect(); au.srcY.disconnect(); } catch { /* already disconnected */ } }
     if (au.src === 1 && au.srcX && au.srcY) { try { au.srcX.stop(); au.srcY.stop(); } catch { /* already stopped */ } }
     if (mode === 0) { au.srcX = au.oscX; au.srcY = au.oscY; } else { [au.srcX, au.srcY] = makeShapeSources(); }
-    au.srcX!.connect(au.shapeXn); au.srcY!.connect(au.shapeYn);
+    au.srcX.connect(au.shapeXn); au.srcY.connect(au.shapeYn);
     au.src = mode;
   }
 

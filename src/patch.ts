@@ -18,6 +18,15 @@ export function encodePatch(p: Params): string {
   return parts.join('&');
 }
 
+/** A value for one parameter, kept inside its control's range. Null when it is not a value that control can take. */
+export function cleanValue(key: ParamKey, raw: number): number | null {
+  if (!Number.isFinite(raw)) return null;
+  const c = CONTROLS[key];
+  if (c?.kind === 'knob') return Math.max(c.curve.min, Math.min(c.curve.max, raw));
+  if (c?.kind === 'seg') return c.options.some(([, o]) => o === raw) ? raw : null;
+  return Math.max(0, Math.min(1, raw));
+}
+
 /** Reads a patch string. Unknown names and values outside a control's range are ignored or clamped. */
 export function decodePatch(s: string): Partial<Params> {
   const out: Partial<Params> = {};
@@ -26,13 +35,8 @@ export function decodePatch(s: string): Partial<Params> {
     if (!k || raw === undefined || !(k in DEFAULTS)) continue;
     const key = k as ParamKey;
     if (SKIP.has(key)) continue;
-    let v = Number(raw);
-    if (!Number.isFinite(v)) continue;
-    const c = CONTROLS[key];
-    if (c?.kind === 'knob') v = Math.max(c.curve.min, Math.min(c.curve.max, v));
-    else if (c?.kind === 'seg') { if (!c.options.some(([, o]) => o === v)) continue; }
-    else v = Math.max(0, Math.min(1, v));
-    out[key] = v;
+    const v = cleanValue(key, Number(raw));
+    if (v !== null) out[key] = v;
   }
   return out;
 }

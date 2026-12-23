@@ -24,7 +24,7 @@ export function createGroove(core: Core) {
   // It feeds the same bus as the voices, so Tone, the limiter, Level and the recorder all include it.
   // Kick and sub are tuned to the harmony : the kick sits on the Root, the sub follows the chord root the image is choosing.
   const groove = {
-    on: false, nodes: null as GrooveNodes | null, timer: 0 as number | ReturnType<typeof setInterval>, next: 0, step: 0, bar: 0, marks: [] as Mark[], kicks: [] as number[], seed: 7, pattern: null as Step[] | null, throwUntil: 0, resumeAfter: false,
+    on: false, nodes: null as GrooveNodes | null, timer: 0, next: 0, step: 0, bar: 0, marks: [] as Mark[], kicks: [] as number[], seed: 7, pattern: null as Step[] | null, throwUntil: 0, resumeAfter: false,
     rnd(): number { this.seed = (this.seed * 16807) % 2147483647; return (this.seed - 1) / 2147483646; },
     lowMidi(m: number): number { let x = ((Math.round(m) % 12) + 12) % 12 + 24; if (x < 28) x += 12; return x; },   // E1 .. D#2, 41-78 Hz
     build(): void {
@@ -148,13 +148,13 @@ export function createGroove(core: Core) {
     },
     stop(): void {
       if (!this.on) return;
-      this.on = false; clearInterval(this.timer as ReturnType<typeof setInterval>); this.timer = 0;
+      this.on = false; clearInterval(this.timer); this.timer = 0;
       const n = this.nodes!; n.out.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
       setTimeout(() => { if (!this.on && n.tex) { try { n.tex.stop(); n.tex.disconnect(); } catch { /* already stopped */ } n.tex = null; } }, 2500);
     },
     update(now: number): void {
       if (!this.nodes) return;
-      const n = this.nodes!;
+      const n = this.nodes;
       n.out.gain.setTargetAtTime(this.on ? S.gLevel * 0.8 : 0, now, 0.08);
       n.delay.delayTime.setTargetAtTime(0.75 * 60 / P.gTempo, now, 0.2);
       if (now > this.throwUntil) n.fb.gain.setTargetAtTime(0.3 + 0.35 * S.gDub, now, 0.2);
