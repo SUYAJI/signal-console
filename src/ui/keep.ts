@@ -160,7 +160,7 @@ export function initKeep(inst: Instrument, canvas: HTMLCanvasElement, say: (msg:
         if (b.dataset.sure) { if (play?.item.id === item.id) stop(); items = items.filter((x) => x.id !== item.id); files.delete(item.id); if (cardId === item.id) card.hidden = true; persist(); render(); return; }
         b.dataset.sure = '1';
         b.textContent = 'Really delete?';
-        setTimeout(() => { delete b.dataset.sure; b.textContent = 'Delete'; }, 3000);
+        setTimeout(() => { delete b.dataset.sure; b.textContent = 'Delete'; }, 6000);
       }));
       li.append(pic, mid, acts);
       return li;
