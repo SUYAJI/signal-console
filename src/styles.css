@@ -78,7 +78,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* module panels: open over the lower part of the picture */
 /* never taller than about three fifths of the picture, so the picture stays in view while a control is turned */
 .mpanels { position: absolute; left: 24px; right: 24px; top: 16px; bottom: 16px; display: flex; align-items: flex-end; pointer-events: none; z-index: 2; }
-.mpanel { flex: 1; pointer-events: auto; background: #141412; border: 1px solid #3a3934; border-radius: 8px; padding: 16px 20px 18px; box-shadow: 0 18px 50px rgba(0, 0, 0, .6); max-height: 62%; overflow: auto; }
+.mpanel { flex: 1; pointer-events: auto; background: #141412; border: 1px solid #3a3934; border-radius: 8px; padding: 16px 20px 18px; box-shadow: 0 18px 50px rgba(0, 0, 0, .6); max-height: 62%; overflow: auto; scrollbar-width: thin; scrollbar-color: #4a4841 transparent; }
 .mpanel header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
 .mpanel h3 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .2em; text-transform: uppercase; color: var(--mark); }
 .mpanel header p { margin: 6px 0 0; font-family: var(--sans); font-size: 14px; color: var(--text); }
@@ -220,6 +220,7 @@ footer a:first-child { margin-left: 0; }
   .groups::before { display: none; }
   .grp { flex: 0 1 auto; margin-left: -1px; border-left: 1px dashed #2f2e29; padding: 12px 8px; }
   .knob { width: 68px; }
+  .gknobs { justify-content: flex-start; gap: 6px; }
   .mpanels { left: 8px; right: 8px; top: 8px; bottom: 8px; }
   .mpanel { padding: 14px; }
   .pbody figure { display: none; }
