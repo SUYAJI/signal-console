@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Signal Console · Audiovisual synthesizer</title>
+<meta name="description" content="A browser instrument where one signal is both picture and sound. Two signals draw a figure, the last frame is fed back, and the picture chooses the notes.">
+<meta name="theme-color" content="#e6e1d2">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Signal Console">
+<meta property="og:description" content="A browser instrument where one signal is both picture and sound.">
+<meta property="og:image" content="https://suyaji.github.io/signal-console/og.jpg">
+<meta property="og:url" content="https://suyaji.github.io/signal-console/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<a class="skip" href="#controls">Skip to the controls</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <radialGradient id="kdome" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#3d3c36"/><stop offset=".55" stop-color="#232320"/><stop offset="1" stop-color="#141412"/></radialGradient>
+  <linearGradient id="kbevel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b4a43"/><stop offset=".5" stop-color="#262522"/><stop offset="1" stop-color="#0b0b0a"/></linearGradient>
+  <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="1.1" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs></svg>
+
+<header class="site">
+  <a class="lock" href="./" aria-label="Signal Console, audiovisual synthesizer">
+    <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><circle cx="15" cy="13" r="8.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M0 13h15" stroke="currentColor" stroke-width="1.6"/><circle cx="15" cy="13" r="2.2" fill="currentColor"/></svg>
+    <span>Signal Console</span><small>Audiovisual synthesizer</small>
+  </a>
+  <nav aria-label="Page">
+    <a href="#top" aria-current="page">Instrument</a>
+    <a href="#programs">Programs</a>
+    <a href="#how">How it works</a>
+    <a href="https://github.com/SUYAJI/signal-console">Source</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="tool" aria-label="Instrument">
+    <div class="stage" id="stage">
+      <canvas id="out" aria-label="The picture the instrument is drawing"></canvas>
+      <svg class="draw" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><polyline id="drawline" fill="none" stroke="#e9e4d3" stroke-width="0.004" points=""/></svg>
+      <div class="ptitle"><small>Program <span data-bind="num"></span></small><b data-bind="name"></b></div>
+      <div class="sacts" role="toolbar" aria-label="Picture and recording">
+        <button class="cap" id="reader" type="button" aria-pressed="false" title="Show where the score voice is reading the picture"><i class="led"></i>Reader</button>
+        <button class="cap" id="keys" type="button" aria-pressed="false" title="Play notes from the keyboard or a MIDI controller (K)"><i class="led"></i>Keys</button>
+        <button class="cap" id="hold" type="button" aria-pressed="false" title="Stop drawing the beam into the loop (H)"><i class="led"></i>Hold beam</button>
+        <button class="cap" id="clear" type="button" title="Empty the loop (C)">Clear</button>
+        <button class="cap" id="mute" type="button" aria-pressed="false" title="Mute (M)"><i class="led"></i>Mute</button>
+        <button class="cap" id="rec" type="button" title="Record 8 seconds of picture and sound (R)"><i class="led rec"></i><span>Rec 8 s</span></button>
+        <button class="cap" id="link" type="button" title="Copy a link that opens the instrument with these settings">Copy patch link</button>
+      </div>
+      <div class="banner" id="banner" role="status"></div>
+      <button class="start" id="start" type="button">Start sound</button>
+      <div class="keysrow" id="keysrow" hidden>
+        <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd><kbd>G</kbd><kbd>H</kbd><kbd>J</kbd><kbd>K</kbd><span>play the scale</span><kbd>Z</kbd><kbd>X</kbd><span>octave</span><kbd class="wide">Esc</kbd><span>leave</span>
+      </div>
+      <div class="read" aria-live="off"><b id="chord"></b><span id="keyname"></span></div>
+      <div class="mpanels" id="panels"></div>
+    </div>
+    <div class="strip" id="controls">
+      <div class="pads" id="pads" role="group" aria-label="Programs"></div>
+      <div class="groups" id="groups"></div>
+    </div>
+    <div class="take" id="take" hidden>
+      <video id="takevid" controls loop playsinline></video>
+      <div class="takeinfo">
+        <p id="takeinfo"></p>
+        <button class="cap" id="dlav" type="button">Save picture + sound</button>
+        <button class="cap" id="dla" type="button">Save sound only</button>
+        <p id="dlnote" role="status"></p>
+      </div>
+    </div>
+  </section>
+
+  <div class="page">
+    <section class="about" id="programs">
+      <div>
+        <p class="eyebrow">Program <span data-bind="num"></span> of 06</p>
+        <h1 data-bind="name">Signal Console</h1>
+        <p class="meta"><span data-bind="engine"></span> engine · <span data-bind="key"></span> · <span data-bind="bpm"></span> bpm</p>
+        <p class="what">Two signals draw a figure. The last frame is moved and fed back. Where the image sits and how wide it is choose the notes.</p>
+      </div>
+      <div>
+        <h2 class="label">Six programs</h2>
+        <ol class="plist" id="plist"></ol>
+        <p class="fine">A program is a starting point. Every control stays live after you load one.</p>
+      </div>
+    </section>
+
+    <section class="notes" id="how" aria-label="How it works">
+      <div>
+        <h2>Sound into picture</h2>
+        <p>The beam is drawn by the same two signals you hear, left and right.</p>
+        <dl><dt>Pitch</dt><dd data-val="pitch"></dd><dt>Ratio</dt><dd data-val="ratio"></dd><dt>Fold</dt><dd data-val="fold"></dd></dl>
+      </div>
+      <div>
+        <h2>Picture into itself</h2>
+        <p>Each frame is the last one, moved a little and laid back down.</p>
+        <dl><dt>Persist</dt><dd data-val="persist"></dd><dt>Zoom</dt><dd data-val="zoom"></dd><dt>Rotate</dt><dd data-val="rotate"></dd></dl>
+      </div>
+      <div>
+        <h2>Picture into sound</h2>
+        <p>Where the image sits and how wide it is pick three notes from the scale.</p>
+        <dl><dt>Chord</dt><dd id="chord2"></dd><dt>Scale</dt><dd data-bind="key"></dd><dt>Sweep</dt><dd data-val="sweep"></dd></dl>
+      </div>
+    </section>
+
+    <section class="keys-help" aria-label="Playing it">
+      <h2 class="label">Playing it</h2>
+      <ul>
+        <li><b>Drag on the picture</b> to move the center of the loop. Double‑click to recenter.</li>
+        <li><b>Knobs</b> turn by dragging up and down, the scroll wheel or the arrow keys. Hold Shift for fine steps. Double‑click to reset.</li>
+        <li><b>A group's name</b> on the strip opens all of its controls and a live view of what it is doing.</li>
+        <li><kbd>1</kbd> to <kbd>6</kbd> programs · <kbd>H</kbd> hold · <kbd>C</kbd> clear · <kbd>M</kbd> mute · <kbd>G</kbd> groove · <kbd>R</kbd> record · <kbd>K</kbd> keys</li>
+      </ul>
+    </section>
+
+    <footer>
+      <span>Signal Console 0.5 · Sky Fuzell-Casey</span>
+      <span><a href="https://github.com/SUYAJI/signal-console">Source on GitHub</a><a href="./0.4/">Version 0.4</a><a href="https://signal-console-seven.vercel.app/">Pattern Computer 01, the first panel</a></span>
+    </footer>
+  </div>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
